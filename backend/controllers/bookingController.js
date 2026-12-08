@@ -4,14 +4,7 @@ const {
     calculateRentalDuration,
     calculateRentalPrice
 } = require('../utils/bookingUtils')
-const { checkVehicleDocumentEligibility } = require('../utils/documentStatusHelper')
-const {
-    calculateDrivingRoute,
-    calculateDeliveryCharge
-} = require('../utils/distanceCalculator')
 const { ensureAgreementExists } = require('./agreementController')
-const { checkVehicleMaintenanceConflict } = require('../utils/maintenanceHelper')
-const { calculateAuthoritativePrice, saveBookingPriceBreakdown } = require('../utils/pricingEngine')
 const { evaluateVehicleAvailability } = require('../utils/vehicleAvailabilityHelper')
 
 const createBooking = async (req, res) => {
@@ -69,27 +62,6 @@ const createBooking = async (req, res) => {
             return res.status(400).json({
                 message: 'Return date and time must be after pickup date and time'
             })
-        }
-
-        // Location & Delivery calculation
-        const rawPickupAddr = req.body.pickupAddress || req.body.pickup_address || 'RentIQ Central Hub, Sector 17, Chandigarh'
-        const rawDropAddr = req.body.dropAddress || req.body.drop_address || rawPickupAddr
-
-        const pLat = req.body.pickupLatitude !== undefined ? req.body.pickupLatitude : req.body.pickupLat !== undefined ? req.body.pickupLat : req.body.pickup_latitude
-        const pLng = req.body.pickupLongitude !== undefined ? req.body.pickupLongitude : req.body.pickupLng !== undefined ? req.body.pickupLng : req.body.pickup_longitude
-        const dLat = req.body.dropLatitude !== undefined ? req.body.dropLatitude : req.body.dropLat !== undefined ? req.body.dropLat : req.body.drop_latitude
-        const dLng = req.body.dropLongitude !== undefined ? req.body.dropLongitude : req.body.dropLng !== undefined ? req.body.dropLng : req.body.drop_longitude
-
-        let routeDistanceKm = 0.00
-        let estimatedTravelTime = '0 mins'
-        let deliveryCharge = 0.00
-
-        if (pLat !== undefined && pLng !== undefined && dLat !== undefined && dLng !== undefined && !isNaN(Number(pLat)) && !isNaN(Number(pLng))) {
-            const route = await calculateDrivingRoute(pLat, pLng, dLat, dLng)
-            routeDistanceKm = route.distanceKm
-            estimatedTravelTime = route.durationDisplay
-            const deliveryRes = await calculateDeliveryCharge(routeDistanceKm)
-            deliveryCharge = deliveryRes.deliveryCharge
         }
 
         // Acquire dedicated connection from the pool for the transaction
@@ -211,7 +183,7 @@ const createBooking = async (req, res) => {
             }
         }
 
-        // 1b. Unified Vehicle Availability & Compliance Check (Single Source of Truth)
+        // 1b. Unified Vehicle Availability Check (Single Source of Truth)
         const availability = await evaluateVehicleAvailability(vehicle, {
             conn: connection,
             rentalStartDate: pickupParsed.formatted,
@@ -252,33 +224,17 @@ const createBooking = async (req, res) => {
             })
         }
 
-        // 4. Calculate authoritative price and duration via Smart Pricing Engine
-        const rawAddons = req.body.selectedAddons || req.body.selected_addons || req.body.addonIds || req.body.addon_ids || []
-        const selectedAddonIds = Array.isArray(rawAddons) ? rawAddons : [rawAddons]
-
-        const priceBreakdown = await calculateAuthoritativePrice({
-            vehicleId,
-            pickupDatetime: pickupParsed.date,
-            returnDatetime: returnParsed.date,
-            selectedAddonIds,
-            deliveryDistanceKm: routeDistanceKm,
-            conn: connection
-        })
-
+        // 4. Calculate straightforward vehicle rental price and duration
         const durationInfo = calculateRentalDuration(pickupParsed.date, returnParsed.date)
-        const baseRentalPrice = priceBreakdown.baseRentalPrice
-        deliveryCharge = priceBreakdown.deliveryCharge
-        const totalPrice = priceBreakdown.finalTotal
+        const totalPrice = calculateRentalPrice(vehicle.price_per_day, durationInfo.durationHours)
 
-        // 5. Insert booking with location and delivery charge within the serialized transaction
+        // 5. Insert booking within the serialized transaction
         const [result] = await connection.query(
             `
             INSERT INTO bookings
-                (user_id, vehicle_id, pickup_datetime, return_datetime, start_date, end_date, total_price, status,
-                 pickup_address, pickup_latitude, pickup_longitude, drop_address, drop_latitude, drop_longitude,
-                 route_distance_km, estimated_travel_time, delivery_charge)
+                (user_id, vehicle_id, pickup_datetime, return_datetime, start_date, end_date, total_price, status)
             VALUES
-                (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (?, ?, ?, ?, ?, ?, ?, 'pending')
             `,
             [
                 userId,
@@ -287,27 +243,11 @@ const createBooking = async (req, res) => {
                 returnParsed.formatted,
                 pickupParsed.dateOnly,
                 returnParsed.dateOnly,
-                totalPrice,
-                rawPickupAddr,
-                pLat !== undefined && !isNaN(Number(pLat)) ? Number(pLat) : null,
-                pLng !== undefined && !isNaN(Number(pLng)) ? Number(pLng) : null,
-                rawDropAddr,
-                dLat !== undefined && !isNaN(Number(dLat)) ? Number(dLat) : null,
-                dLng !== undefined && !isNaN(Number(dLng)) ? Number(dLng) : null,
-                routeDistanceKm,
-                estimatedTravelTime,
-                deliveryCharge
+                totalPrice
             ]
         )
 
         const bookingId = result.insertId
-
-        // Save smart pricing breakdown snapshot
-        try {
-            await saveBookingPriceBreakdown(bookingId, priceBreakdown, connection)
-        } catch (bkErr) {
-            console.error('Notice: Saving price breakdown snapshot failed:', bkErr.message)
-        }
 
         await connection.commit()
 
@@ -346,25 +286,11 @@ const createBooking = async (req, res) => {
                 end_date: returnParsed.formatted,
                 duration: durationInfo.display,
                 durationHours: durationInfo.durationHours,
-                baseRentalPrice,
-                base_rental_price: baseRentalPrice,
-                deliveryCharge,
-                delivery_charge: deliveryCharge,
-                routeDistanceKm,
-                route_distance_km: routeDistanceKm,
-                estimatedTravelTime,
-                estimated_travel_time: estimatedTravelTime,
-                pickupAddress: rawPickupAddr,
-                pickup_address: rawPickupAddr,
-                dropAddress: rawDropAddr,
-                drop_address: rawDropAddr,
                 totalPrice,
                 total_price: totalPrice,
                 status: 'pending',
                 agreementId: agreement ? agreement.id : null,
-                agreementNumber: agreement ? agreement.agreement_number : null,
-                priceBreakdown,
-                price_breakdown: priceBreakdown
+                agreementNumber: agreement ? agreement.agreement_number : null
             }
         })
 
@@ -408,15 +334,6 @@ const getMyBookings = async (req, res) => {
                 b.return_datetime,
                 b.pickup_datetime AS start_date,
                 b.return_datetime AS end_date,
-                b.pickup_address,
-                b.pickup_latitude,
-                b.pickup_longitude,
-                b.drop_address,
-                b.drop_latitude,
-                b.drop_longitude,
-                b.route_distance_km,
-                b.estimated_travel_time,
-                b.delivery_charge,
                 b.total_price,
                 b.status,
                 b.created_at,
@@ -614,26 +531,6 @@ const getBookingByIdCustomer = async (req, res) => {
         booking.duration = dur.display
         booking.durationHours = dur.durationHours
 
-        const [breakdowns] = await db.query(
-            'SELECT * FROM booking_price_breakdown WHERE booking_id = ?',
-            [bookingId]
-        )
-        if (breakdowns.length > 0) {
-            const bItem = breakdowns[0]
-            if (typeof bItem.breakdown_json === 'string') {
-                try {
-                    bItem.breakdown_json = JSON.parse(bItem.breakdown_json)
-                } catch (_) {}
-            }
-            booking.price_breakdown = bItem
-        }
-
-        const [addCharges] = await db.query(
-            'SELECT * FROM booking_additional_charges WHERE booking_id = ? ORDER BY id ASC',
-            [bookingId]
-        )
-        booking.additional_charges = addCharges
-
         return res.status(200).json(booking)
     } catch (err) {
         console.error('Error fetching customer booking by ID:', err.message)
@@ -646,10 +543,7 @@ const getBookingByIdCustomer = async (req, res) => {
  * Public/Customer: Check vehicle availability for a specific rental window
  * Validates:
  * 1. Vehicle existence and is_available flag
- * 2. Ongoing active maintenance records
- * 3. Mandatory document compliance through requested rental end date (RC, Insurance, PUC)
- * 4. Scheduled maintenance overlapping [pickupDatetime, returnDatetime]
- * 5. Existing active/confirmed/pending bookings overlapping [pickupDatetime, returnDatetime]
+ * 2. Existing active/confirmed/pending bookings overlapping [pickupDatetime, returnDatetime]
  */
 const checkVehicleAvailabilityEndpoint = async (req, res) => {
     try {
@@ -701,8 +595,7 @@ const checkVehicleAvailabilityEndpoint = async (req, res) => {
                 reason: availability.customerMessage,
                 displayReason: availability.displayReason,
                 availabilityStatus: availability.availabilityStatus,
-                adminReason: availability.displayReason,
-                compliance: availability.compliance
+                adminReason: availability.displayReason
             });
         }
 

@@ -67,11 +67,6 @@ async function buildAgreementData(bookingId) {
             b.vehicle_id,
             b.pickup_datetime,
             b.return_datetime,
-            b.pickup_address,
-            b.drop_address,
-            b.route_distance_km,
-            b.estimated_travel_time,
-            b.delivery_charge,
             b.total_price,
             b.status AS booking_status,
             b.created_at AS booking_date,
@@ -103,7 +98,7 @@ async function buildAgreementData(bookingId) {
     }
 
     const row = rows[0];
-    const baseRental = Number((Number(row.total_price) - Number(row.delivery_charge || 0)).toFixed(2));
+    const baseRental = Number(Number(row.total_price).toFixed(2));
     const securityDeposit = 3000.00; // Standard refundable security deposit
 
     return {
@@ -132,15 +127,10 @@ async function buildAgreementData(bookingId) {
             bookingId: row.booking_id,
             bookingDate: row.booking_date,
             pickupDatetime: row.pickup_datetime,
-            returnDatetime: row.return_datetime,
-            pickupAddress: row.pickup_address || 'RentIQ Central Hub, Sector 17, Chandigarh',
-            dropAddress: row.drop_address || row.pickup_address || 'RentIQ Central Hub, Sector 17, Chandigarh',
-            routeDistanceKm: Number(row.route_distance_km) || 0,
-            estimatedTravelTime: row.estimated_travel_time || '0 mins'
+            returnDatetime: row.return_datetime
         },
         financials: {
-            baseRentalAmount: baseRental > 0 ? baseRental : Number(row.total_price),
-            deliveryCharge: Number(row.delivery_charge) || 0,
+            baseRentalAmount: baseRental,
             securityDeposit: securityDeposit,
             totalBookingAmount: Number(row.total_price),
             estimatedPayable: Number((Number(row.total_price) + securityDeposit).toFixed(2))
@@ -234,10 +224,10 @@ async function generateAgreementPDF(agreementNumber, agreementData, acceptanceDe
             .text(`Transmission: ${v.transmission}`, 300, yPos + 12)
             .text(`Registered State: ${v.registrationState}`, 300, yPos + 22);
 
-        // Section: Rental Schedule & Locations
+        // Section: Rental Schedule
         yPos += 42;
         doc.rect(40, yPos, 515, 20).fill('#f1f5f9');
-        doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(10).text('3. RENTAL SCHEDULE & LOCATIONS', 48, yPos + 5);
+        doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(10).text('3. RENTAL SCHEDULE', 48, yPos + 5);
 
         yPos += 26;
         const b = agreementData.booking;
@@ -245,28 +235,23 @@ async function generateAgreementPDF(agreementNumber, agreementData, acceptanceDe
 
         doc.font('Helvetica').fontSize(8.5).fillColor('#334155')
             .text(`Scheduled Pickup: ${formatDt(b.pickupDatetime)}`, 48, yPos)
-            .text(`Pickup Address: ${b.pickupAddress}`, 48, yPos + 12, { width: 230 })
-            .text(`Scheduled Return: ${formatDt(b.returnDatetime)}`, 300, yPos)
-            .text(`Drop Address: ${b.dropAddress}`, 300, yPos + 12, { width: 230 })
-            .text(`Transit Route Distance: ${b.routeDistanceKm} km (${b.estimatedTravelTime})`, 48, yPos + 38);
+            .text(`Scheduled Return: ${formatDt(b.returnDatetime)}`, 300, yPos);
 
         // Section: Financial Breakdown
-        yPos += 58;
+        yPos += 36;
         doc.rect(40, yPos, 515, 20).fill('#f1f5f9');
         doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(10).text('4. FINANCIAL BREAKDOWN & CHARGES (INR)', 48, yPos + 5);
 
         yPos += 26;
         const f = agreementData.financials;
         doc.font('Helvetica').fontSize(8.5).fillColor('#334155')
-            .text(`Base Vehicle Rental:`, 48, yPos)
+            .text(`Vehicle Rental Amount:`, 48, yPos)
             .text(`₹${Number(f.baseRentalAmount).toLocaleString('en-IN')}`, 200, yPos, { align: 'right' })
-            .text(`Delivery / Transit Charges:`, 48, yPos + 12)
-            .text(`₹${Number(f.deliveryCharge).toLocaleString('en-IN')}`, 200, yPos + 12, { align: 'right' })
             .text(`Refundable Security Deposit:`, 300, yPos)
             .text(`₹${Number(f.securityDeposit).toLocaleString('en-IN')}`, 450, yPos, { align: 'right' })
             .font('Helvetica-Bold').fillColor('#0f172a')
-            .text(`Total Rental Amount:`, 48, yPos + 26)
-            .text(`₹${Number(f.totalBookingAmount).toLocaleString('en-IN')}`, 200, yPos + 26, { align: 'right' });
+            .text(`Total Rental Amount:`, 48, yPos + 18)
+            .text(`₹${Number(f.totalBookingAmount).toLocaleString('en-IN')}`, 200, yPos + 18, { align: 'right' });
 
         // Section: Terms & Conditions
         yPos += 48;

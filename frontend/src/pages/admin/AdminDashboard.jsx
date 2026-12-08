@@ -11,14 +11,9 @@ import {
     Flag,
     XCircle,
     AlertCircle,
-    AlertTriangle,
     FileCheck,
     IdCard,
-    ArrowRight,
-    ShieldAlert,
-    ExternalLink,
-    Wrench,
-    Percent
+    ArrowRight
 } from 'lucide-react';
 import axiosInstance from '../../api/axiosInstance';
 import Loader from '../../components/common/Loader';
@@ -26,7 +21,6 @@ import './AdminDashboard.css';
 
 function AdminDashboard() {
     const [stats, setStats] = useState(null);
-    const [alertsData, setAlertsData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
@@ -35,19 +29,12 @@ function AdminDashboard() {
         setError('');
 
         try {
-            const [statsRes, alertsRes] = await Promise.all([
-                axiosInstance.get('/admin/dashboard'),
-                axiosInstance.get('/admin/documents/alerts').catch(() => ({ data: { summary: {}, alerts: [] } }))
-            ]);
+            const statsRes = await axiosInstance.get('/admin/dashboard');
 
             if (statsRes.data && statsRes.data.stats) {
                 setStats(statsRes.data.stats);
             } else {
                 throw new Error('Invalid response structure received from server.');
-            }
-
-            if (alertsRes.data) {
-                setAlertsData(alertsRes.data);
             }
         } catch (err) {
             console.error('Failed to load admin dashboard statistics:', err);
@@ -77,10 +64,10 @@ function AdminDashboard() {
         <main className="admin-dashboard-page">
             <header className="admin-header">
                 <div className="admin-header-title">
-                    <span className="admin-badge">ADMINISTRATION & COMPLIANCE</span>
+                    <span className="admin-badge">ADMINISTRATION</span>
                     <h1>Admin Operations Dashboard</h1>
                     <p>
-                        Real-time overview of fleet availability, document compliance, customer driving licence verification, and booking activity.
+                        Real-time overview of fleet availability, customer driving licence verification, rental inspections, and booking activity.
                     </p>
                 </div>
 
@@ -176,19 +163,14 @@ function AdminDashboard() {
                         </div>
                     </section>
 
-                    {/* COMPLIANCE & VERIFICATION METRICS (Features 2 & 3) */}
+                    {/* CUSTOMER DRIVING LICENCE VERIFICATION HUB */}
                     <section className="admin-section">
                         <div className="section-title-with-actions">
-                            <h2 className="admin-section-title">Compliance & Licence Verification Hub</h2>
+                            <h2 className="admin-section-title">Customer Driving Licence Verification</h2>
                             <div className="section-actions-links">
                                 <Link to="/admin/licenses" className="quick-action-link">
                                     <IdCard size={15} />
                                     Verify Licences ({formatNumber(stats.pendingLicenses)} pending)
-                                    <ArrowRight size={14} />
-                                </Link>
-                                <Link to="/admin/vehicles" className="quick-action-link secondary">
-                                    <FileCheck size={15} />
-                                    Manage Fleet Documents
                                     <ArrowRight size={14} />
                                 </Link>
                             </div>
@@ -217,83 +199,31 @@ function AdminDashboard() {
                                 <div className="kpi-subtext">Customers eligible for vehicle rental</div>
                             </article>
 
-                            <article className={`admin-kpi-card ${stats.expiredDocuments > 0 ? 'highlight-danger' : ''}`}>
+                            <article className={`admin-kpi-card ${stats.rejectedLicenses > 0 ? 'highlight-danger' : ''}`}>
                                 <div className="kpi-header">
-                                    <span className="kpi-label">Expired Fleet Docs</span>
+                                    <span className="kpi-label">Rejected Licences</span>
                                     <span className="kpi-icon" aria-hidden="true">
-                                        <AlertTriangle size={20} strokeWidth={2} />
+                                        <XCircle size={20} strokeWidth={2} />
                                     </span>
                                 </div>
-                                <div className="kpi-value">{formatNumber(stats.expiredDocuments)}</div>
-                                <div className="kpi-subtext">Blocking customer reservations</div>
+                                <div className="kpi-value">{formatNumber(stats.rejectedLicenses)}</div>
+                                <div className="kpi-subtext">Awaiting customer resubmission</div>
                             </article>
 
-                            <article className={`admin-kpi-card ${stats.expiringDocuments > 0 ? 'highlight-expiring' : ''}`}>
+                            <article className={`admin-kpi-card ${stats.expiredLicenses > 0 ? 'highlight-expiring' : ''}`}>
                                 <div className="kpi-header">
-                                    <span className="kpi-label">Expiring Soon (30 Days)</span>
+                                    <span className="kpi-label">Expired Licences</span>
                                     <span className="kpi-icon" aria-hidden="true">
-                                        <Clock size={20} strokeWidth={2} />
+                                        <IdCard size={20} strokeWidth={2} />
                                     </span>
                                 </div>
-                                <div className="kpi-value">{formatNumber(stats.expiringDocuments)}</div>
-                                <div className="kpi-subtext">Renewal required soon</div>
+                                <div className="kpi-value">{formatNumber(stats.expiredLicenses)}</div>
+                                <div className="kpi-subtext">Customer licence renewal required</div>
                             </article>
                         </div>
                     </section>
 
-                    {/* URGENT DOCUMENT EXPIRY ALERTS LIST */}
-                    {alertsData && alertsData.alerts && alertsData.alerts.length > 0 && (
-                        <section className="admin-section alerts-banner-section">
-                            <div className="alerts-banner-header">
-                                <div className="alerts-banner-title">
-                                    <ShieldAlert size={20} className="alerts-header-icon" />
-                                    <h3>Urgent Vehicle Document Expiry Alerts</h3>
-                                </div>
-                                <span className="alerts-count-badge">
-                                    {alertsData.alerts.length} Action Item{alertsData.alerts.length > 1 ? 's' : ''}
-                                </span>
-                            </div>
-
-                            <div className="alerts-items-list">
-                                {alertsData.alerts.slice(0, 6).map((item) => {
-                                    const isExpired = item.status === 'expired' || item.days_remaining < 0;
-                                    return (
-                                        <div
-                                            key={item.id}
-                                            className={`alert-item-row ${isExpired ? 'row-expired' : 'row-expiring'}`}
-                                        >
-                                            <div className="alert-item-left">
-                                                <span className={`alert-tier-tag ${isExpired ? 'tier-expired' : 'tier-warning'}`}>
-                                                    {isExpired ? 'EXPIRED' : `EXPIRING IN ${item.days_remaining}D`}
-                                                </span>
-                                                <div className="alert-item-vehicle">
-                                                    <strong>{item.vehicle_brand} {item.vehicle_name}</strong>
-                                                    <span className="alert-reg-no">({item.registration_number || `ID #${item.vehicle_id}`})</span>
-                                                </div>
-                                            </div>
-
-                                            <div className="alert-item-doc-info">
-                                                <span className="alert-doc-type">{item.document_type?.toUpperCase()} Certificate</span>
-                                                <span className="alert-doc-no">Doc No: {item.document_number}</span>
-                                                <span className="alert-doc-expiry">Expiry: {item.expiry_date ? item.expiry_date.split('T')[0] : 'N/A'}</span>
-                                            </div>
-
-                                            <Link
-                                                to="/admin/vehicles"
-                                                className="alert-action-btn"
-                                                title="Open Vehicle Management to upload renewal"
-                                            >
-                                                Manage Vehicle
-                                                <ExternalLink size={13} />
-                                            </Link>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </section>
-                    )}
-
-                    {/* ADVANCED OPERATIONS: LOCATIONS, INSPECTIONS & AGREEMENTS */}
+                    {/* RENTAL OPERATIONS & INSPECTION CENTER */}
                     <section className="admin-section">
                         <h2 className="admin-section-title">Rental Operations & Inspection Center</h2>
                         
@@ -343,17 +273,8 @@ function AdminDashboard() {
                             </article>
                         </div>
 
-                        {/* Quick Action Navigation Grid for the 3 Modules */}
+                        {/* Quick Action Navigation Grid */}
                         <div className="operations-modules-grid">
-                            <Link to="/admin/locations" className="operation-nav-card">
-                                <div className="op-card-header">
-                                    <div className="op-icon-pill map-pill">📍</div>
-                                    <h4>Location & Delivery Management</h4>
-                                </div>
-                                <p>Interactive booking routes map, doorstep delivery pricing rules, and service hub depots.</p>
-                                <span className="op-link-text">Open Location Manager →</span>
-                            </Link>
-
                             <Link to="/admin/inspections" className="operation-nav-card">
                                 <div className="op-card-header">
                                     <div className="op-icon-pill insp-pill">📸</div>
@@ -370,78 +291,6 @@ function AdminDashboard() {
                                 </div>
                                 <p>Generated contracts, verified customer terms acceptance, and PDF agreement downloads.</p>
                                 <span className="op-link-text">Open Agreements →</span>
-                            </Link>
-                        </div>
-                    </section>
-
-                    {/* PHASE 3: VEHICLE MAINTENANCE & SMART PRICING */}
-                    <section className="admin-section">
-                        <h2 className="admin-section-title">Fleet Maintenance & Dynamic Pricing Engine</h2>
-
-                        <div className="admin-kpi-grid">
-                            <article className={`admin-kpi-card ${stats.vehiclesUnderMaintenance > 0 ? 'highlight-warning' : ''}`}>
-                                <div className="kpi-header">
-                                    <span className="kpi-label">Vehicles Under Maintenance</span>
-                                    <span className="kpi-icon" aria-hidden="true">
-                                        <Wrench size={20} strokeWidth={2} />
-                                    </span>
-                                </div>
-                                <div className="kpi-value">{formatNumber(stats.vehiclesUnderMaintenance)}</div>
-                                <div className="kpi-subtext">{formatNumber(stats.upcomingMaintenance)} scheduled upcoming service blocks</div>
-                            </article>
-
-                            <article className={`admin-kpi-card ${stats.overdueMaintenanceReminders > 0 ? 'highlight-expired' : ''}`}>
-                                <div className="kpi-header">
-                                    <span className="kpi-label">Overdue Maintenance Reminders</span>
-                                    <span className="kpi-icon" aria-hidden="true">
-                                        <AlertTriangle size={20} strokeWidth={2} />
-                                    </span>
-                                </div>
-                                <div className="kpi-value">{formatNumber(stats.overdueMaintenanceReminders)}</div>
-                                <div className="kpi-subtext">Immediate preventive servicing required</div>
-                            </article>
-
-                            <article className="admin-kpi-card">
-                                <div className="kpi-header">
-                                    <span className="kpi-label">Lifetime Fleet Maintenance Cost</span>
-                                    <span className="kpi-icon" aria-hidden="true">
-                                        <IndianRupee size={20} strokeWidth={2} />
-                                    </span>
-                                </div>
-                                <div className="kpi-value">{formatCurrency(stats.totalMaintenanceExpense)}</div>
-                                <div className="kpi-subtext">Aggregate repairs, servicing & parts</div>
-                            </article>
-
-                            <article className="admin-kpi-card">
-                                <div className="kpi-header">
-                                    <span className="kpi-label">Active Smart Pricing Rules</span>
-                                    <span className="kpi-icon" aria-hidden="true">
-                                        <Percent size={20} strokeWidth={2} />
-                                    </span>
-                                </div>
-                                <div className="kpi-value">{formatNumber(stats.activePricingRules)} Rules / {formatNumber(stats.activeSeasonalRules)} Seasons</div>
-                                <div className="kpi-subtext">Dynamic peak surcharges & discounts active</div>
-                            </article>
-                        </div>
-
-                        {/* Quick Action Navigation Grid for Maintenance & Pricing */}
-                        <div className="operations-modules-grid">
-                            <Link to="/admin/maintenance" className="operation-nav-card">
-                                <div className="op-card-header">
-                                    <div className="op-icon-pill maint-pill">🔧</div>
-                                    <h4>Vehicle Maintenance Management</h4>
-                                </div>
-                                <p>Record services, upload workshop invoices, manage overdue reminders, and track vehicle lifetime costs.</p>
-                                <span className="op-link-text">Open Maintenance Center →</span>
-                            </Link>
-
-                            <Link to="/admin/pricing" className="operation-nav-card">
-                                <div className="op-card-header">
-                                    <div className="op-icon-pill pricing-pill">⚡</div>
-                                    <h4>Smart Pricing & Additional Charges</h4>
-                                </div>
-                                <p>Weekend surcharges, seasonal holiday calendars, duration discounts, penalty fees, and live pricing simulation.</p>
-                                <span className="op-link-text">Open Pricing Engine →</span>
                             </Link>
                         </div>
                     </section>

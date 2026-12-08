@@ -163,9 +163,9 @@ function AgreementModal({ bookingId, onClose, onAgreementAccepted }) {
                                 </div>
                             </section>
 
-                            {/* Section 2: Vehicle & Location Details */}
+                            {/* Section 2: Vehicle Specifications */}
                             <section className="dossier-section">
-                                <h4 className="section-title">2. Vehicle & Location Specifications</h4>
+                                <h4 className="section-title">2. Vehicle Specifications</h4>
                                 <div className="specs-table-grid">
                                     <div className="spec-row">
                                         <span className="spec-name">Vehicle</span>
@@ -179,18 +179,6 @@ function AgreementModal({ bookingId, onClose, onAgreementAccepted }) {
                                         <span className="spec-name">Fuel & Transmission</span>
                                         <span className="spec-value">{vehicle.fuelType} • {vehicle.transmission}</span>
                                     </div>
-                                    <div className="spec-row">
-                                        <span className="spec-name">Pickup Location</span>
-                                        <span className="spec-value">{booking.pickupAddress}</span>
-                                    </div>
-                                    <div className="spec-row">
-                                        <span className="spec-name">Drop Location</span>
-                                        <span className="spec-value">{booking.dropAddress}</span>
-                                    </div>
-                                    <div className="spec-row">
-                                        <span className="spec-name">Transit Route</span>
-                                        <span className="spec-value">{booking.routeDistanceKm} km ({booking.estimatedTravelTime})</span>
-                                    </div>
                                 </div>
                             </section>
 
@@ -199,16 +187,8 @@ function AgreementModal({ bookingId, onClose, onAgreementAccepted }) {
                                 <h4 className="section-title">3. Financial Breakdown & Deductibles</h4>
                                 <div className="financial-card">
                                     <div className="fin-line">
-                                        <span>Base Vehicle Rental</span>
-                                        <strong>₹{Number(financials.baseRentalAmount || 0).toLocaleString('en-IN')}</strong>
-                                    </div>
-                                    <div className="fin-line">
-                                        <span>Delivery / Transit Charge</span>
-                                        <strong>
-                                            {financials.deliveryCharge > 0
-                                                ? `₹${Number(financials.deliveryCharge).toLocaleString('en-IN')}`
-                                                : 'FREE'}
-                                        </strong>
+                                        <span>Rental Charge</span>
+                                        <strong>₹{Number(financials.baseRentalAmount ?? financials.totalBookingAmount ?? 0).toLocaleString('en-IN')}</strong>
                                     </div>
                                     <div className="fin-line">
                                         <span>Refundable Security Deposit</span>

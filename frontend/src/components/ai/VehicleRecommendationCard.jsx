@@ -51,14 +51,10 @@ function VehicleRecommendationCard({ vehicle, onActionClick }) {
     const isBookable = Boolean(booking_eligible !== undefined ? booking_eligible : is_available);
 
     const badgeText = availability_badge?.text || (
-        availability_status === 'compliance_required' ? 'Compliance Required' :
-        availability_status === 'under_maintenance' ? 'Under Maintenance' :
         isBookable ? 'Available' : 'Unavailable'
     );
 
     const badgeVariant = (
-        availability_status === 'compliance_required' ? 'badge-compliance' :
-        availability_status === 'under_maintenance' ? 'badge-maintenance' :
         isBookable ? 'badge-available' : 'badge-unavailable'
     );
 

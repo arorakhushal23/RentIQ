@@ -25,8 +25,6 @@ import {
     Download,
     Eye,
     EyeOff,
-    MapPin,
-    Navigation,
     Camera
 } from 'lucide-react';
 import PasswordStrengthMeter from '../../components/common/PasswordStrengthMeter';
@@ -1795,28 +1793,6 @@ function Profile() {
                                 ₹{Number(selectedBooking.total_price).toLocaleString('en-IN')}
                             </strong>
                         </div>
-
-                        {/* Location & Delivery Info */}
-                        {selectedBooking.pickup_address && (
-                            <div className="modal-location-details-box">
-                                <div className="modal-loc-row">
-                                    <MapPin size={14} color="#10b981" />
-                                    <span>Pickup: <strong>{selectedBooking.pickup_address}</strong></span>
-                                </div>
-                                {selectedBooking.drop_address && selectedBooking.drop_address !== selectedBooking.pickup_address && (
-                                    <div className="modal-loc-row">
-                                        <Navigation size={14} color="#f43f5e" />
-                                        <span>Drop: <strong>{selectedBooking.drop_address}</strong></span>
-                                    </div>
-                                )}
-                                {selectedBooking.route_distance_km > 0 && (
-                                    <small className="modal-route-metric">
-                                        Distance: {selectedBooking.route_distance_km} km ({selectedBooking.estimated_travel_time})
-                                        {Number(selectedBooking.delivery_charge) > 0 && ` • Delivery: ₹${selectedBooking.delivery_charge}`}
-                                    </small>
-                                )}
-                            </div>
-                        )}
 
                         {/* Phase 2 Action Buttons */}
                         <div className="modal-phase2-buttons-row">

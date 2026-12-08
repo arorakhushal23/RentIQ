@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { FileText, Camera, MapPin, Navigation } from 'lucide-react';
+import { FileText, Camera, AlertTriangle, RefreshCw, X } from 'lucide-react';
 import axiosInstance from '../../api/axiosInstance';
+import { useToast } from '../../context/ToastContext';
 import AgreementModal from '../../components/agreement/AgreementModal';
 import InspectionModal from '../../components/inspection/InspectionModal';
 import './AdminBookings.css';
@@ -47,7 +48,23 @@ function getStatusActions(status) {
     return [];
 }
 
+function getStatusDescription(targetStatus) {
+    switch (targetStatus) {
+        case 'confirmed':
+            return 'Confirms the reservation slot and notifies the customer to proceed with rental agreement & pickup.';
+        case 'active':
+            return 'Marks the vehicle as actively handed over to the customer on an ongoing trip.';
+        case 'completed':
+            return 'This action is final and cannot be reversed. Closes the rental and releases the vehicle for future bookings.';
+        case 'cancelled':
+            return 'This action is permanent and cannot be undone. Cancels the reservation and frees the vehicle slot.';
+        default:
+            return '';
+    }
+}
+
 function AdminBookings() {
+    const { showToast } = useToast();
     const [bookings, setBookings] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -59,7 +76,10 @@ function AdminBookings() {
     const [detailsError, setDetailsError] = useState('');
 
     const [updatingBookingId, setUpdatingBookingId] = useState(null);
-    const [notice, setNotice] = useState('');
+    const [statusModalBooking, setStatusModalBooking] = useState(null);
+    const [nextStatusValue, setNextStatusValue] = useState('');
+    const [confirmImportantChange, setConfirmImportantChange] = useState(false);
+    const [statusModalError, setStatusModalError] = useState('');
 
     const [agreementModalBookingId, setAgreementModalBookingId] = useState(null);
     const [inspectionModalBookingId, setInspectionModalBookingId] = useState(null);
@@ -131,51 +151,77 @@ function AdminBookings() {
         }
     }
 
-    async function updateBookingStatus(booking) {
-        const nextStatus = window.prompt(
-            `Enter the new status for booking #${booking.booking_id}:\n` +
-            getStatusActions(booking.status).join(', ')
-        );
+    function openStatusModal(booking) {
+        setStatusModalBooking(booking);
+        setNextStatusValue('');
+        setConfirmImportantChange(false);
+        setStatusModalError('');
+    }
 
-        if (nextStatus === null) return;
+    function closeStatusModal() {
+        if (updatingBookingId) return;
+        setStatusModalBooking(null);
+        setNextStatusValue('');
+        setConfirmImportantChange(false);
+        setStatusModalError('');
+    }
 
-        const normalizedStatus = nextStatus.trim().toLowerCase();
-        const allowedStatuses = getStatusActions(booking.status);
+    async function handleConfirmStatusUpdate(event) {
+        event.preventDefault();
+        if (!statusModalBooking) return;
+
+        const bookingId = statusModalBooking.booking_id;
+        const normalizedStatus = String(nextStatusValue || '').trim().toLowerCase();
+        const allowedStatuses = getStatusActions(statusModalBooking.status);
+
+        if (!normalizedStatus || normalizedStatus === statusModalBooking.status) {
+            setStatusModalError('Please choose a different status for this booking.');
+            return;
+        }
 
         if (!allowedStatuses.includes(normalizedStatus)) {
-            setNotice(
-                `Invalid status. Allowed options: ${allowedStatuses.join(', ') || 'none'}`
+            setStatusModalError(
+                `Invalid status transition. Allowed options: ${allowedStatuses.join(', ') || 'none'}`
             );
             return;
         }
 
-        setUpdatingBookingId(booking.booking_id);
-        setNotice('');
+        const isImportant = normalizedStatus === 'cancelled' || normalizedStatus === 'completed';
+        if (isImportant && !confirmImportantChange) {
+            setStatusModalError(`Please confirm updating booking #${bookingId} to "${normalizedStatus}".`);
+            return;
+        }
+
+        setUpdatingBookingId(bookingId);
+        setStatusModalError('');
 
         try {
             await axiosInstance.patch(
-                `/admin/bookings/${booking.booking_id}/status`,
+                `/admin/bookings/${bookingId}/status`,
                 { status: normalizedStatus }
             );
 
-            setNotice(
-                `Booking #${booking.booking_id} updated to ${normalizedStatus}.`
+            showToast(
+                `Booking #${bookingId} status updated to ${normalizedStatus}.`,
+                'success'
             );
 
-            if (
-                selectedBooking?.booking_id === booking.booking_id
-            ) {
-                await viewBookingDetails(booking.booking_id);
+            setStatusModalBooking(null);
+            setNextStatusValue('');
+            setConfirmImportantChange(false);
+
+            if (selectedBooking?.booking_id === bookingId) {
+                await viewBookingDetails(bookingId);
             }
 
             await fetchBookings();
         } catch (err) {
             console.error('Error updating booking status:', err);
-
-            setNotice(
+            const errMsg =
                 err.response?.data?.message ||
-                'Unable to update booking status.'
-            );
+                'Unable to update booking status.';
+            setStatusModalError(errMsg);
+            showToast(errMsg, 'error');
         } finally {
             setUpdatingBookingId(null);
         }
@@ -247,20 +293,6 @@ function AdminBookings() {
                     </select>
                 </div>
             </section>
-
-            {notice && (
-                <div className="admin-bookings-notice" role="status">
-                    <span>{notice}</span>
-
-                    <button
-                        type="button"
-                        onClick={() => setNotice('')}
-                        aria-label="Dismiss message"
-                    >
-                        ×
-                    </button>
-                </div>
-            )}
 
             {error && (
                 <div className="admin-bookings-error" role="alert">
@@ -453,7 +485,7 @@ function AdminBookings() {
                                                             booking.booking_id
                                                         }
                                                         onClick={() =>
-                                                            updateBookingStatus(
+                                                            openStatusModal(
                                                                 booking
                                                             )
                                                         }
@@ -662,7 +694,7 @@ function AdminBookings() {
                                                 selectedBooking.booking_id
                                             }
                                             onClick={() =>
-                                                updateBookingStatus(
+                                                openStatusModal(
                                                     selectedBooking
                                                 )
                                             }
@@ -673,6 +705,180 @@ function AdminBookings() {
                                 </div>
                             </div>
                         )}
+                    </section>
+                </div>
+            )}
+
+            {/* Booking Status Update Modal */}
+            {statusModalBooking && (
+                <div
+                    className="booking-details-overlay"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget) {
+                            closeStatusModal();
+                        }
+                    }}
+                >
+                    <section
+                        className="booking-status-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="status-modal-title"
+                    >
+                        <header className="booking-details-modal-header">
+                            <div>
+                                <p className="status-modal-eyebrow">BOOKING LIFECYCLE</p>
+                                <h2 id="status-modal-title">
+                                    Update Booking #{statusModalBooking.booking_id}
+                                </h2>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={closeStatusModal}
+                                disabled={Boolean(updatingBookingId)}
+                                aria-label="Close update status modal"
+                            >
+                                <X size={18} />
+                            </button>
+                        </header>
+
+                        <form className="booking-status-modal-body" onSubmit={handleConfirmStatusUpdate}>
+                            <div className="status-modal-meta-card">
+                                <div className="meta-row">
+                                    <span>Customer</span>
+                                    <strong>
+                                        {statusModalBooking.customer_name ||
+                                            statusModalBooking.customer?.name ||
+                                            'Customer'}
+                                    </strong>
+                                </div>
+                                <div className="meta-row">
+                                    <span>Vehicle</span>
+                                    <strong>
+                                        {statusModalBooking.vehicle_brand ||
+                                            statusModalBooking.vehicle?.brand ||
+                                            ''}{' '}
+                                        {statusModalBooking.vehicle_name ||
+                                            statusModalBooking.vehicle?.name ||
+                                            'Vehicle'}
+                                    </strong>
+                                </div>
+                                <div className="meta-row">
+                                    <span>Current Status</span>
+                                    <span className={`booking-status-badge status-${statusModalBooking.status}`}>
+                                        {statusModalBooking.status}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div className="status-select-group">
+                                <label htmlFor="booking-next-status">New Booking Status</label>
+                                <div className="status-select-row">
+                                    <select
+                                        id="booking-next-status"
+                                        value={nextStatusValue}
+                                        onChange={(e) => {
+                                            setNextStatusValue(e.target.value);
+                                            setConfirmImportantChange(false);
+                                            setStatusModalError('');
+                                        }}
+                                        disabled={Boolean(updatingBookingId)}
+                                        required
+                                    >
+                                        <option value="" disabled>
+                                            Select new status...
+                                        </option>
+                                        {getStatusActions(statusModalBooking.status).map((st) => (
+                                            <option key={st} value={st}>
+                                                {st.charAt(0).toUpperCase() + st.slice(1)}
+                                            </option>
+                                        ))}
+                                    </select>
+
+                                    {nextStatusValue && (
+                                        <span className={`booking-status-badge status-${nextStatusValue}`}>
+                                            {nextStatusValue}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+
+                            {nextStatusValue && (
+                                <div
+                                    className={`status-confirmation-callout ${
+                                        nextStatusValue === 'cancelled'
+                                            ? 'callout-danger'
+                                            : nextStatusValue === 'completed'
+                                                ? 'callout-warning'
+                                                : 'callout-info'
+                                    }`}
+                                >
+                                    <div className="callout-title-row">
+                                        <AlertTriangle size={16} />
+                                        <strong>
+                                            Transition: {statusModalBooking.status} → {nextStatusValue}
+                                        </strong>
+                                    </div>
+                                    <p>{getStatusDescription(nextStatusValue)}</p>
+
+                                    {(nextStatusValue === 'cancelled' || nextStatusValue === 'completed') && (
+                                        <label className="status-confirm-checkbox">
+                                            <input
+                                                type="checkbox"
+                                                checked={confirmImportantChange}
+                                                onChange={(e) => {
+                                                    setConfirmImportantChange(e.target.checked);
+                                                    setStatusModalError('');
+                                                }}
+                                                disabled={Boolean(updatingBookingId)}
+                                            />
+                                            <span>
+                                                Yes, I confirm updating Booking #{statusModalBooking.booking_id} to{' '}
+                                                <strong>{nextStatusValue}</strong>.
+                                            </span>
+                                        </label>
+                                    )}
+                                </div>
+                            )}
+
+                            {statusModalError && (
+                                <div className="status-modal-error" role="alert">
+                                    {statusModalError}
+                                </div>
+                            )}
+
+                            <footer className="status-modal-footer">
+                                <button
+                                    type="button"
+                                    className="status-modal-cancel-btn"
+                                    onClick={closeStatusModal}
+                                    disabled={Boolean(updatingBookingId)}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="status-modal-submit-btn"
+                                    disabled={
+                                        Boolean(updatingBookingId) ||
+                                        !nextStatusValue ||
+                                        nextStatusValue === statusModalBooking.status ||
+                                        ((nextStatusValue === 'cancelled' || nextStatusValue === 'completed') &&
+                                            !confirmImportantChange)
+                                    }
+                                >
+                                    {updatingBookingId === statusModalBooking.booking_id ? (
+                                        <>
+                                            <RefreshCw size={15} className="spin-icon" />
+                                            <span>Updating...</span>
+                                        </>
+                                    ) : (
+                                        <span>Update Status</span>
+                                    )}
+                                </button>
+                            </footer>
+                        </form>
                     </section>
                 </div>
             )}

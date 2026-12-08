@@ -1,9 +1,8 @@
 /**
  * RentIQ Comprehensive Enhancement Test Suite
- * Tests Features 1, 2, and 3:
+ * Tests Features 1 & 2:
  * 1. Complete Vehicle Details & Registration Management
- * 2. Vehicle Document Management & Booking Eligibility
- * 3. Customer Driving Licence Verification & Booking Integration
+ * 2. Customer Driving Licence Verification & Booking Integration
  */
 
 const path = require('path');
@@ -19,12 +18,6 @@ const {
     getVehicles: publicGetVehicles,
     getVehicleById: publicGetVehicleById
 } = require('../controllers/vehicleController');
-const {
-    getVehicleDocuments,
-    uploadDocument,
-    updateDocument,
-    getDocumentAlerts
-} = require('../controllers/vehicleDocumentController');
 const {
     getMyLicense,
     submitLicense,
@@ -201,73 +194,7 @@ async function runTestSuite() {
             }
         });
 
-        // --- FEATURE 2: VEHICLE DOCUMENT MANAGEMENT ---
-
-        // Test 5: Add valid documents to created vehicle
-        await assertTest('Test 5: Upload valid RC, Insurance, and PUC certificates for vehicle', async () => {
-            // 1. RC
-            await db.query(`
-                INSERT INTO vehicle_documents (vehicle_id, document_type, document_number, issue_date, expiry_date, file_path, verification_status)
-                VALUES (?, 'rc', 'RC-KODIAQ-001', '2024-03-01', '2039-02-28', 'kodiaq_rc.pdf', 'valid')
-            `, [createdVehicleId]);
-
-            // 2. Insurance (valid for 1 year)
-            await db.query(`
-                INSERT INTO vehicle_documents (vehicle_id, document_type, document_number, issue_date, expiry_date, file_path, verification_status)
-                VALUES (?, 'insurance', 'INS-HDFC-KOD-001', '2026-03-01', '2027-03-01', 'kodiaq_ins.pdf', 'valid')
-            `, [createdVehicleId]);
-
-            // 3. PUC (valid for 6 months)
-            await db.query(`
-                INSERT INTO vehicle_documents (vehicle_id, document_type, document_number, issue_date, expiry_date, file_path, verification_status)
-                VALUES (?, 'puc', 'PUC-DEL-KOD-001', '2026-09-01', '2027-03-01', 'kodiaq_puc.pdf', 'valid')
-            `, [createdVehicleId]);
-
-            const { req, res } = mockReqRes({
-                user: adminUser,
-                params: { vehicleId: createdVehicleId }
-            });
-            await getVehicleDocuments(req, res);
-            if (res.statusCode !== 200) throw new Error(`Fetch docs failed`);
-            if (res.data.documents.length !== 3) throw new Error(`Expected 3 documents, got ${res.data.documents.length}`);
-            const allValid = res.data.documents.every(d => d.calculated_status === 'valid');
-            if (!allValid) throw new Error('Expected all uploaded documents to have calculated_status "valid"');
-        });
-
-        // Test 6: Detect expiring and expired document alerts
-        await assertTest('Test 6: Admin fleet document alerts detects expired and expiring soon documents', async () => {
-            const { req, res } = mockReqRes({ user: adminUser });
-            await getDocumentAlerts(req, res);
-            if (res.statusCode !== 200) throw new Error(`Alerts fetch failed`);
-            if (!res.data.summary || res.data.summary.expired < 1) {
-                throw new Error('Expected at least 1 expired document alert (e.g. from seeded Verna)');
-            }
-        });
-
-        // Test 7: Block booking for vehicle with expired insurance (Vehicle 4: Verna)
-        await assertTest('Test 7: Backend blocks booking for vehicle with expired insurance (HTTP 400 compliance hold)', async () => {
-            // Cust 1 needs verified licence to test vehicle document blocking
-            await db.query(`
-                INSERT INTO customer_licenses (user_id, license_number, holder_name, issue_date, expiry_date, vehicle_class, front_document_path, verification_status)
-                VALUES (?, 'DL-TEST-CUST1', 'Test Cust One', '2020-01-01', '2040-01-01', 'LMV', 'front.jpg', 'verified')
-            `, [cust1.user_id]);
-
-            const { req, res } = mockReqRes({
-                user: cust1,
-                body: {
-                    vehicleId: 4, // Vehicle 4 has expired insurance
-                    pickupDatetime: '2027-06-10 10:00:00',
-                    returnDatetime: '2027-06-10 14:00:00'
-                }
-            });
-            await createBooking(req, res);
-            if (res.statusCode !== 400) throw new Error(`Expected HTTP 400, got ${res.statusCode}`);
-            if (res.data?.code !== 'VEHICLE_COMPLIANCE_HOLD') {
-                throw new Error(`Expected code VEHICLE_COMPLIANCE_HOLD, got ${res.data?.code}`);
-            }
-        });
-
-        // --- FEATURE 3: CUSTOMER DRIVING LICENCE ---
+        // --- CUSTOMER DRIVING LICENCE ---
 
         // Test 8: Block booking when customer has NOT submitted licence
         await assertTest('Test 8: Block booking when customer has NOT submitted licence (HTTP 403 LICENSE_NOT_SUBMITTED)', async () => {
@@ -440,7 +367,6 @@ async function runTestSuite() {
         // Cleanup isolated test records
         console.log('\nCleaning up isolated test data...');
         if (createdVehicleId) {
-            await db.query('DELETE FROM vehicle_documents WHERE vehicle_id = ?', [createdVehicleId]);
             await db.query('DELETE FROM vehicles WHERE vehicle_id = ?', [createdVehicleId]);
         }
         await db.query('DELETE FROM bookings WHERE user_id IN (?, ?)', [cust1.user_id, cust2.user_id]);

@@ -53,17 +53,6 @@ function formatBookingRow(row) {
         status: row.status,
         created_at: row.created_at,
 
-        // Location & delivery charges
-        pickup_address: row.pickup_address,
-        pickup_latitude: row.pickup_latitude ? Number(row.pickup_latitude) : null,
-        pickup_longitude: row.pickup_longitude ? Number(row.pickup_longitude) : null,
-        drop_address: row.drop_address,
-        drop_latitude: row.drop_latitude ? Number(row.drop_latitude) : null,
-        drop_longitude: row.drop_longitude ? Number(row.drop_longitude) : null,
-        route_distance_km: row.route_distance_km ? Number(row.route_distance_km) : 0,
-        estimated_travel_time: row.estimated_travel_time,
-        delivery_charge: row.delivery_charge ? Number(row.delivery_charge) : 0,
-
         // Flat convenience attributes
         customer_name: row.customer_name,
         customer_email: row.customer_email,
@@ -112,15 +101,6 @@ const BASE_BOOKING_SELECT = `
         b.total_price,
         b.status,
         b.created_at,
-        b.pickup_address,
-        b.pickup_latitude,
-        b.pickup_longitude,
-        b.drop_address,
-        b.drop_latitude,
-        b.drop_longitude,
-        b.route_distance_km,
-        b.estimated_travel_time,
-        b.delivery_charge,
         u.name AS customer_name,
         u.email AS customer_email,
         u.role AS customer_role,
@@ -233,26 +213,6 @@ const getBookingById = async (req, res) => {
         }
 
         const formatted = formatBookingRow(rows[0]);
-
-        const [breakdowns] = await db.query(
-            'SELECT * FROM booking_price_breakdown WHERE booking_id = ?',
-            [bookingId]
-        );
-        if (breakdowns.length > 0) {
-            const bItem = breakdowns[0];
-            if (typeof bItem.breakdown_json === 'string') {
-                try {
-                    bItem.breakdown_json = JSON.parse(bItem.breakdown_json);
-                } catch (_) {}
-            }
-            formatted.price_breakdown = bItem;
-        }
-
-        const [additionalCharges] = await db.query(
-            'SELECT * FROM booking_additional_charges WHERE booking_id = ? ORDER BY id ASC',
-            [bookingId]
-        );
-        formatted.additional_charges = additionalCharges;
 
         return res.status(200).json(formatted);
     } catch (error) {

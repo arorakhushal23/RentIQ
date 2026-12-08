@@ -1,65 +1,152 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
     IdCard,
     Search,
     Filter,
+    RefreshCw,
     CheckCircle2,
     XCircle,
     Clock,
     AlertTriangle,
+    ShieldCheck,
     Eye,
-    Shield,
-    FileText,
-    ExternalLink,
-    RefreshCw,
-    X,
-    Calendar,
-    User,
-    Check,
     Download,
     History,
-    ShieldCheck
+    ClipboardList,
+    FileText,
+    ChevronLeft,
+    ChevronRight,
+    X,
+    RotateCcw,
+    ExternalLink
 } from 'lucide-react';
 import axiosInstance from '../../api/axiosInstance';
 import Loader from '../../components/common/Loader';
 import './AdminLicenses.css';
 
+const PAGE_SIZE = 10;
+
+const STANDARD_CLASSES = ['LMV', 'MCWG', 'MCWOG', 'HMV', 'TRANSPORT'];
+
+function formatDate(dateVal) {
+    if (!dateVal) return '—';
+    const d = new Date(dateVal);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+    });
+}
+
+function formatDateTime(dateVal) {
+    if (!dateVal) return '—';
+    const d = new Date(dateVal);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+    });
+}
+
+function getDaysUntilExpiry(expiryDate) {
+    if (!expiryDate) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const exp = new Date(expiryDate);
+    exp.setHours(0, 0, 0, 0);
+    if (Number.isNaN(exp.getTime())) return null;
+    return Math.ceil((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+function getStatusMeta(status) {
+    const normalized = String(status || 'pending').toLowerCase();
+    switch (normalized) {
+        case 'verified':
+            return { key: 'verified', label: 'Verified', icon: CheckCircle2 };
+        case 'rejected':
+            return { key: 'rejected', label: 'Rejected', icon: XCircle };
+        case 'expired':
+            return { key: 'expired', label: 'Expired', icon: AlertTriangle };
+        default:
+            return { key: 'pending', label: 'Pending', icon: Clock };
+    }
+}
+
+function getInitials(name) {
+    if (!name || !String(name).trim()) return 'DR';
+    const parts = String(name).trim().split(/\s+/);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 function AdminLicenses() {
     const [licenses, setLicenses] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState('');
-    const [successMessage, setSuccessMessage] = useState('');
+    const [bannerNotice, setBannerNotice] = useState(null);
 
-    // Filters
-    const [search, setSearch] = useState('');
+    // Filter & Pagination state
+    const [searchQuery, setSearchQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
+    const [classFilter, setClassFilter] = useState('all');
+    const [currentPage, setCurrentPage] = useState(1);
 
-    // Review Modal State
+    // Review Modal state
     const [selectedLicense, setSelectedLicense] = useState(null);
-    const [modalTab, setModalTab] = useState('dossier'); // 'dossier', 'history', 'audit'
-    const [docViewerSide, setDocViewerSide] = useState('front'); // 'front' or 'back'
+    const [activeTab, setActiveTab] = useState('dossier');
+    const [approvalRemarks, setApprovalRemarks] = useState('');
+    const [rejectRemarks, setRejectRemarks] = useState('');
+    const [actionLoading, setActionLoading] = useState(false);
+    const [modalFeedback, setModalFeedback] = useState(null);
 
-    // History and Audit data state
+    // Document inline preview blobs
+    const [docPreviews, setDocPreviews] = useState({
+        front: { url: null, type: null, loading: false, error: '' },
+        back: { url: null, type: null, loading: false, error: '' }
+    });
+    const previewUrlsRef = useRef([]);
+
+    // Modal History & Audit Logs
     const [historyList, setHistoryList] = useState([]);
     const [auditLogs, setAuditLogs] = useState([]);
-    const [modalDataLoading, setModalDataLoading] = useState(false);
+    const [tabLoading, setTabLoading] = useState(false);
 
-    // Action State
-    const [actionLoading, setActionLoading] = useState(false);
-    const [showRejectPrompt, setShowRejectPrompt] = useState(false);
-    const [rejectionReason, setRejectionReason] = useState('');
+    const revokePreviewUrls = useCallback(() => {
+        previewUrlsRef.current.forEach((url) => {
+            try {
+                window.URL.revokeObjectURL(url);
+            } catch {
+                // ignore
+            }
+        });
+        previewUrlsRef.current = [];
+    }, []);
 
-    const fetchLicenses = useCallback(async () => {
-        setLoading(true);
-        setError('');
+    useEffect(() => {
+        return () => revokePreviewUrls();
+    }, [revokePreviewUrls]);
+
+    const fetchLicenses = useCallback(async ({ silent = false } = {}) => {
         try {
+            if (silent) {
+                setRefreshing(true);
+            } else {
+                setLoading(true);
+            }
+            setError('');
             const res = await axiosInstance.get('/admin/licenses');
-            setLicenses(res.data || []);
+            setLicenses(Array.isArray(res.data) ? res.data : []);
         } catch (err) {
-            console.error('Failed to load customer licenses:', err);
-            setError(err.response?.data?.message || 'Failed to retrieve licence records.');
+            console.error('Error fetching admin licenses:', err);
+            setError(err.response?.data?.message || 'Failed to load customer driving licences.');
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
     }, []);
 
@@ -67,708 +154,1114 @@ function AdminLicenses() {
         fetchLicenses();
     }, [fetchLicenses]);
 
-    const loadModalTabContent = async (tab, licId) => {
-        setModalTab(tab);
-        if (tab === 'history') {
-            setModalDataLoading(true);
-            try {
+    // Auto-clear top notice after 5s
+    useEffect(() => {
+        if (!bannerNotice) return;
+        const timer = setTimeout(() => setBannerNotice(null), 5000);
+        return () => clearTimeout(timer);
+    }, [bannerNotice]);
+
+    // Compute 5 live statistics cards from full dataset
+    const stats = useMemo(() => {
+        const counts = {
+            total: licenses.length,
+            pending: 0,
+            verified: 0,
+            rejected: 0,
+            expired: 0
+        };
+        licenses.forEach((lic) => {
+            const st = String(lic.verification_status || 'pending').toLowerCase();
+            if (st === 'pending') counts.pending += 1;
+            else if (st === 'verified') counts.verified += 1;
+            else if (st === 'rejected') counts.rejected += 1;
+            else if (st === 'expired') counts.expired += 1;
+        });
+        return counts;
+    }, [licenses]);
+
+    // Build dynamic licence class filter options
+    const availableClasses = useMemo(() => {
+        const set = new Set(STANDARD_CLASSES);
+        licenses.forEach((lic) => {
+            if (lic.vehicle_class) {
+                set.add(String(lic.vehicle_class).trim().toUpperCase());
+            }
+        });
+        return Array.from(set);
+    }, [licenses]);
+
+    // Filter dataset client-side so KPI cards and search stay synchronized
+    const filteredLicenses = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return licenses.filter((lic) => {
+            const st = String(lic.verification_status || 'pending').toLowerCase();
+            const matchesStatus = statusFilter === 'all' || st === statusFilter;
+
+            const licClass = String(lic.vehicle_class || '').trim().toUpperCase();
+            const matchesClass = classFilter === 'all' || licClass === classFilter;
+
+            const matchesSearch =
+                !q ||
+                String(lic.customer_name || '').toLowerCase().includes(q) ||
+                String(lic.customer_email || '').toLowerCase().includes(q) ||
+                String(lic.full_license_number || '').toLowerCase().includes(q) ||
+                String(lic.masked_license_number || '').toLowerCase().includes(q) ||
+                String(lic.holder_name || '').toLowerCase().includes(q);
+
+            return matchesStatus && matchesClass && matchesSearch;
+        });
+    }, [licenses, statusFilter, classFilter, searchQuery]);
+
+    // Reset page when filters change
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [statusFilter, classFilter, searchQuery]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredLicenses.length / PAGE_SIZE));
+    const safePage = Math.min(currentPage, totalPages);
+
+    const paginatedLicenses = useMemo(() => {
+        const start = (safePage - 1) * PAGE_SIZE;
+        return filteredLicenses.slice(start, start + PAGE_SIZE);
+    }, [filteredLicenses, safePage]);
+
+    const hasActiveFilters = Boolean(
+        searchQuery.trim() || statusFilter !== 'all' || classFilter !== 'all'
+    );
+
+    const handleClearFilters = () => {
+        setSearchQuery('');
+        setStatusFilter('all');
+        setClassFilter('all');
+        setCurrentPage(1);
+    };
+
+    // Load inline document previews (front & back) cleanly with JWT auth
+    const loadDocumentPreviews = useCallback(
+        async (lic) => {
+            revokePreviewUrls();
+            if (!lic) return;
+
+            const loadSide = async (side, exists) => {
+                if (!exists) {
+                    setDocPreviews((prev) => ({
+                        ...prev,
+                        [side]: { url: null, type: null, loading: false, error: 'Not uploaded' }
+                    }));
+                    return;
+                }
+
+                setDocPreviews((prev) => ({
+                    ...prev,
+                    [side]: { url: null, type: null, loading: true, error: '' }
+                }));
+
+                try {
+                    const res = await axiosInstance.get(
+                        `/admin/licenses/${lic.id}/document/${side}`,
+                        { responseType: 'blob' }
+                    );
+                    const contentType = res.headers['content-type'] || res.data?.type || 'image/jpeg';
+                    const blob = new Blob([res.data], { type: contentType });
+                    const url = window.URL.createObjectURL(blob);
+                    previewUrlsRef.current.push(url);
+
+                    setDocPreviews((prev) => ({
+                        ...prev,
+                        [side]: { url, type: contentType, loading: false, error: '' }
+                    }));
+                } catch (err) {
+                    console.error(`Failed loading ${side} preview:`, err);
+                    setDocPreviews((prev) => ({
+                        ...prev,
+                        [side]: {
+                            url: null,
+                            type: null,
+                            loading: false,
+                            error: 'Unable to load preview'
+                        }
+                    }));
+                }
+            };
+
+            await Promise.all([
+                loadSide('front', lic.has_front),
+                loadSide('back', lic.has_back)
+            ]);
+        },
+        [revokePreviewUrls]
+    );
+
+    const loadModalTabContent = useCallback(async (licId, tabName) => {
+        if (!licId || tabName === 'dossier') return;
+        try {
+            setTabLoading(true);
+            if (tabName === 'history') {
                 const res = await axiosInstance.get(`/admin/licenses/${licId}/history`);
-                setHistoryList(res.data || []);
-            } catch (err) {
-                console.error('Failed to load license history:', err);
-            } finally {
-                setModalDataLoading(false);
-            }
-        } else if (tab === 'audit') {
-            setModalDataLoading(true);
-            try {
+                setHistoryList(Array.isArray(res.data) ? res.data : []);
+            } else if (tabName === 'audit') {
                 const res = await axiosInstance.get(`/admin/licenses/${licId}/verification-logs`);
-                setAuditLogs(res.data || []);
-            } catch (err) {
-                console.error('Failed to load license audit logs:', err);
-            } finally {
-                setModalDataLoading(false);
-            }
-        }
-    };
-
-    const filteredLicenses = licenses.filter((lic) => {
-        const matchesStatus =
-            statusFilter === 'all' ||
-            lic.verification_status.toLowerCase() === statusFilter.toLowerCase();
-
-        const q = search.trim().toLowerCase();
-        const matchesSearch =
-            !q ||
-            (lic.customer_name || '').toLowerCase().includes(q) ||
-            (lic.customer_email || '').toLowerCase().includes(q) ||
-            (lic.license_number || '').toLowerCase().includes(q) ||
-            (lic.masked_license_number || '').toLowerCase().includes(q);
-
-        return matchesStatus && matchesSearch;
-    });
-
-    const handleApprove = async (licenseId) => {
-        setActionLoading(true);
-        setError('');
-        setSuccessMessage('');
-        try {
-            await axiosInstance.patch(`/admin/licenses/${licenseId}/verify`);
-            setSuccessMessage('Driving licence successfully verified and approved.');
-            setSelectedLicense(null);
-            fetchLicenses();
-        } catch (err) {
-            console.error('Approval failed:', err);
-            setError(err.response?.data?.message || 'Failed to verify licence.');
-        } finally {
-            setActionLoading(false);
-        }
-    };
-
-    const handleReject = async (e) => {
-        e.preventDefault();
-        if (!rejectionReason.trim()) return;
-
-        setActionLoading(true);
-        setError('');
-        setSuccessMessage('');
-        try {
-            await axiosInstance.patch(`/admin/licenses/${selectedLicense.id}/reject`, {
-                rejection_reason: rejectionReason.trim()
-            });
-            setSuccessMessage('Driving licence has been rejected with customer notification dispatched.');
-            setShowRejectPrompt(false);
-            setRejectionReason('');
-            setSelectedLicense(null);
-            fetchLicenses();
-        } catch (err) {
-            console.error('Rejection failed:', err);
-            setError(err.response?.data?.message || 'Failed to reject licence.');
-        } finally {
-            setActionLoading(false);
-        }
-    };
-
-    const handleDownloadDoc = async (licId, side, action = 'download') => {
-        try {
-            setError('');
-            const response = await axiosInstance.get(`/admin/licenses/${licId}/document/${side}`, {
-                responseType: 'blob'
-            });
-
-            const contentType = response.headers['content-type'] || 'application/octet-stream';
-            let ext = '';
-            if (contentType.includes('pdf')) ext = '.pdf';
-            else if (contentType.includes('png')) ext = '.png';
-            else if (contentType.includes('jpeg') || contentType.includes('jpg')) ext = '.jpg';
-            else if (contentType.includes('webp')) ext = '.webp';
-
-            const disposition = response.headers['content-disposition'] || '';
-            const match = disposition.match(/filename=["']?([^"';]+)["']?/i);
-            const downloadFilename = match && match[1]
-                ? match[1]
-                : `license_${side}_${licId}${ext}`;
-
-            const blob = new Blob([response.data], { type: contentType });
-            const url = window.URL.createObjectURL(blob);
-
-            if (action === 'view') {
-                window.open(url, '_blank');
-            } else {
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = downloadFilename;
-                document.body.appendChild(link);
-                link.click();
-                link.remove();
-                window.URL.revokeObjectURL(url);
+                setAuditLogs(Array.isArray(res.data) ? res.data : []);
             }
         } catch (err) {
-            console.error('Download licence document error:', err);
-            setError('Could not download driving licence document file.');
+            console.error(`Failed loading ${tabName}:`, err);
+        } finally {
+            setTabLoading(false);
+        }
+    }, []);
+
+    const openReviewModal = (lic, initialTab = 'dossier') => {
+        setSelectedLicense(lic);
+        setActiveTab(initialTab);
+        setApprovalRemarks('');
+        setRejectRemarks('');
+        setModalFeedback(null);
+        setHistoryList([]);
+        setAuditLogs([]);
+        loadDocumentPreviews(lic);
+        if (initialTab !== 'dossier') {
+            loadModalTabContent(lic.id, initialTab);
         }
     };
 
-    const handleDownloadHistoryDoc = async (historyId, side) => {
+    const closeReviewModal = () => {
+        revokePreviewUrls();
+        setSelectedLicense(null);
+        setModalFeedback(null);
+        setDocPreviews({
+            front: { url: null, type: null, loading: false, error: '' },
+            back: { url: null, type: null, loading: false, error: '' }
+        });
+    };
+
+    const handleTabSwitch = (tab) => {
+        setActiveTab(tab);
+        if (selectedLicense && tab !== 'dossier') {
+            loadModalTabContent(selectedLicense.id, tab);
+        }
+    };
+
+    const handleDownloadDoc = async (licId, side, customerName) => {
         try {
-            setError('');
-            const response = await axiosInstance.get(`/admin/licenses/history/${historyId}/document/${side}`, {
+            const res = await axiosInstance.get(`/admin/licenses/${licId}/document/${side}`, {
                 responseType: 'blob'
             });
-
-            const contentType = response.headers['content-type'] || 'application/octet-stream';
-            const blob = new Blob([response.data], { type: contentType });
-            const url = window.URL.createObjectURL(blob);
+            const contentType = res.headers['content-type'] || 'application/octet-stream';
+            const ext = contentType.includes('pdf') ? 'pdf' : contentType.includes('png') ? 'png' : 'jpg';
+            const url = window.URL.createObjectURL(new Blob([res.data], { type: contentType }));
             const link = document.createElement('a');
+            const safeName = String(customerName || 'customer').replace(/[^a-z0-9]/gi, '_').toLowerCase();
             link.href = url;
-            link.download = `archived_license_${side}_${historyId}`;
+            link.download = `licence_${licId}_${safeName}_${side}.${ext}`;
             document.body.appendChild(link);
             link.click();
             link.remove();
             window.URL.revokeObjectURL(url);
         } catch (err) {
-            console.error('Download history doc error:', err);
-            setError('Could not download archived driving licence document.');
+            console.error('Download error:', err);
+            setModalFeedback({
+                type: 'error',
+                message: `Failed to download ${side} document.`
+            });
         }
     };
 
-    const getStatusPill = (status) => {
-        switch (status) {
-            case 'verified':
-                return (
-                    <span className="lic-status-badge status-verified">
-                        <CheckCircle2 size={13} strokeWidth={2.5} />
-                        Verified
-                    </span>
-                );
-            case 'pending':
-                return (
-                    <span className="lic-status-badge status-pending">
-                        <Clock size={13} strokeWidth={2.5} />
-                        Pending Review
-                    </span>
-                );
-            case 'rejected':
-                return (
-                    <span className="lic-status-badge status-rejected">
-                        <XCircle size={13} strokeWidth={2.5} />
-                        Rejected
-                    </span>
-                );
-            case 'expired':
-                return (
-                    <span className="lic-status-badge status-expired">
-                        <AlertTriangle size={13} strokeWidth={2.5} />
-                        Expired
-                    </span>
-                );
-            default:
-                return (
-                    <span className="lic-status-badge status-not-submitted">
-                        Not Submitted
-                    </span>
-                );
+    const handleDownloadHistoryDoc = async (historyId, versionNumber, side) => {
+        try {
+            const res = await axiosInstance.get(
+                `/admin/licenses/history/${historyId}/document/${side}`,
+                { responseType: 'blob' }
+            );
+            const contentType = res.headers['content-type'] || 'application/octet-stream';
+            const ext = contentType.includes('pdf') ? 'pdf' : contentType.includes('png') ? 'png' : 'jpg';
+            const url = window.URL.createObjectURL(new Blob([res.data], { type: contentType }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `archived_v${versionNumber}_${side}.${ext}`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (err) {
+            console.error('Archived download error:', err);
+            setModalFeedback({
+                type: 'error',
+                message: 'Failed to download archived document.'
+            });
         }
     };
+
+    const refreshModalAfterMutation = async (licenseId, successMsg) => {
+        const res = await axiosInstance.get('/admin/licenses');
+        const updatedList = Array.isArray(res.data) ? res.data : [];
+        setLicenses(updatedList);
+        const refreshedItem = updatedList.find((item) => item.id === licenseId);
+        if (refreshedItem) {
+            setSelectedLicense(refreshedItem);
+        }
+        setModalFeedback({ type: 'success', message: successMsg });
+        setBannerNotice({ type: 'success', message: successMsg });
+        loadModalTabContent(licenseId, 'audit');
+    };
+
+    const handleApprove = async () => {
+        if (!selectedLicense || actionLoading) return;
+        try {
+            setActionLoading(true);
+            setModalFeedback(null);
+            await axiosInstance.patch(`/admin/licenses/${selectedLicense.id}/verify`, {
+                remarks: approvalRemarks.trim() || undefined
+            });
+            setApprovalRemarks('');
+            await refreshModalAfterMutation(
+                selectedLicense.id,
+                `Driving licence for ${selectedLicense.customer_name} has been verified.`
+            );
+        } catch (err) {
+            setModalFeedback({
+                type: 'error',
+                message: err.response?.data?.message || 'Failed to verify driving licence.'
+            });
+        } finally {
+            setActionLoading(false);
+        }
+    };
+
+    const handleReject = async () => {
+        if (!selectedLicense || actionLoading) return;
+        const reason = rejectRemarks.trim();
+        if (!reason) {
+            setModalFeedback({
+                type: 'error',
+                message: 'Please provide clear rejection remarks so the customer knows what to fix.'
+            });
+            return;
+        }
+        try {
+            setActionLoading(true);
+            setModalFeedback(null);
+            await axiosInstance.patch(`/admin/licenses/${selectedLicense.id}/reject`, {
+                rejection_reason: reason
+            });
+            setRejectRemarks('');
+            await refreshModalAfterMutation(
+                selectedLicense.id,
+                `Driving licence for ${selectedLicense.customer_name} was rejected with remarks.`
+            );
+        } catch (err) {
+            setModalFeedback({
+                type: 'error',
+                message: err.response?.data?.message || 'Failed to reject driving licence.'
+            });
+        } finally {
+            setActionLoading(false);
+        }
+    };
+
+    if (loading) {
+        return <Loader text="Loading customer driving licences..." />;
+    }
+
+    const startRowIndex = filteredLicenses.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
+    const endRowIndex = Math.min(safePage * PAGE_SIZE, filteredLicenses.length);
 
     return (
-        <main className="admin-lic-page">
-            <header className="admin-lic-header">
-                <div>
-                    <span className="admin-lic-eyebrow">
-                        <Shield size={16} /> REGULATORY COMPLIANCE MANAGEMENT
-                    </span>
-                    <h1>Customer Driving Licences</h1>
-                    <p>
-                        Verify government-issued customer driving licences, enforce vehicle category entitlements (LMV vs MCWG),
-                        and maintain full version history and verification audit trails.
-                    </p>
-                </div>
-            </header>
+        <main className="admin-licenses-page">
+            <div className="admin-licenses-container">
+                {/* 1. PAGE HEADER */}
+                <header className="admin-licenses-header">
+                    <div className="licenses-header-left">
+                        <div className="licenses-eyebrow">
+                            <ShieldCheck size={14} />
+                            <span>Regulatory Compliance & KYC Verification</span>
+                        </div>
+                        <h1>Customer Driving Licences</h1>
+                        <p className="licenses-header-subtitle">
+                            Verify customer driving credentials, inspect uploaded front/back documents, enforce expiry &amp; vehicle class compliance, and maintain full audit traceability.
+                        </p>
+                    </div>
 
-            {/* Notification messages */}
-            {error && (
-                <div className="admin-lic-alert alert-error">
-                    <AlertTriangle size={18} />
-                    <span>{error}</span>
-                    <button type="button" onClick={() => setError('')}><X size={15} /></button>
-                </div>
-            )}
-            {successMessage && (
-                <div className="admin-lic-alert alert-success">
-                    <CheckCircle2 size={18} />
-                    <span>{successMessage}</span>
-                    <button type="button" onClick={() => setSuccessMessage('')}><X size={15} /></button>
-                </div>
-            )}
+                    <div className="licenses-header-right">
+                        <div className="header-summary-badges">
+                            <div className="header-pill pill-total">
+                                <span>Total Submissions</span>
+                                <strong>{stats.total}</strong>
+                            </div>
+                            <div className={`header-pill pill-pending ${stats.pending > 0 ? 'has-action' : ''}`}>
+                                <span>Pending Review</span>
+                                <strong>{stats.pending}</strong>
+                            </div>
+                        </div>
 
-            {/* Controls Bar */}
-            <section className="admin-lic-controls">
-                <div className="admin-lic-search">
-                    <Search size={16} className="search-icon" />
-                    <input
-                        type="text"
-                        placeholder="Search by customer name, email, or licence number..."
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                    />
-                    {search && (
-                        <button type="button" className="clear-search" onClick={() => setSearch('')}>
-                            <X size={14} />
+                        <button
+                            type="button"
+                            className="licenses-refresh-btn"
+                            onClick={() => fetchLicenses({ silent: true })}
+                            disabled={refreshing}
+                            title="Reload licence submissions"
+                        >
+                            <RefreshCw size={16} className={refreshing ? 'spin-icon' : ''} />
+                            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
                         </button>
-                    )}
-                </div>
+                    </div>
+                </header>
 
-                <div className="admin-lic-filter">
-                    <Filter size={16} className="filter-icon" />
-                    <select
-                        value={statusFilter}
-                        onChange={(e) => setStatusFilter(e.target.value)}
+                {/* Top Alert Banner */}
+                {bannerNotice && (
+                    <div className={`licenses-banner banner-${bannerNotice.type}`} role="status">
+                        <div className="banner-content">
+                            {bannerNotice.type === 'success' ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+                            <span>{bannerNotice.message}</span>
+                        </div>
+                        <button type="button" className="banner-close" onClick={() => setBannerNotice(null)} aria-label="Dismiss message">
+                            <X size={16} />
+                        </button>
+                    </div>
+                )}
+
+                {error && (
+                    <div className="licenses-banner banner-error" role="alert">
+                        <div className="banner-content">
+                            <AlertTriangle size={18} />
+                            <span>{error}</span>
+                        </div>
+                        <button type="button" className="retry-inline-btn" onClick={() => fetchLicenses()}>
+                            Retry
+                        </button>
+                    </div>
+                )}
+
+                {/* 2. FIVE LIVE STATISTICS CARDS */}
+                <section className="licenses-kpi-grid" aria-label="Driving licence statistics">
+                    <button
+                        type="button"
+                        className={`lic-kpi-card kpi-total ${statusFilter === 'all' ? 'active' : ''}`}
+                        onClick={() => setStatusFilter('all')}
                     >
-                        <option value="all">All Statuses ({licenses.length})</option>
-                        <option value="pending">Pending Review</option>
-                        <option value="verified">Verified</option>
-                        <option value="rejected">Rejected</option>
-                        <option value="expired">Expired</option>
-                    </select>
-                </div>
+                        <div className="kpi-top-row">
+                            <span className="kpi-title">Total Submissions</span>
+                            <span className="kpi-badge-icon icon-blue">
+                                <IdCard size={18} />
+                            </span>
+                        </div>
+                        <div className="kpi-metric">{stats.total}</div>
+                        <div className="kpi-caption">All customer KYC records</div>
+                    </button>
 
-                <button
-                    type="button"
-                    className="admin-lic-refresh-btn"
-                    onClick={fetchLicenses}
-                    disabled={loading}
-                >
-                    <RefreshCw size={15} className={loading ? 'spinning' : ''} />
-                    {loading ? 'Refreshing...' : 'Refresh'}
-                </button>
-            </section>
+                    <button
+                        type="button"
+                        className={`lic-kpi-card kpi-pending ${statusFilter === 'pending' ? 'active' : ''}`}
+                        onClick={() => setStatusFilter('pending')}
+                    >
+                        <div className="kpi-top-row">
+                            <span className="kpi-title">Pending Verification</span>
+                            <span className="kpi-badge-icon icon-amber">
+                                <Clock size={18} />
+                            </span>
+                        </div>
+                        <div className="kpi-metric">{stats.pending}</div>
+                        <div className="kpi-caption">Awaiting compliance sign-off</div>
+                    </button>
 
-            {/* Summary */}
-            <div className="admin-lic-summary-bar">
-                <span>
-                    Total Submissions: <strong>{licenses.length}</strong> | Pending Verification: <strong>{licenses.filter(l => l.verification_status === 'pending').length}</strong>
-                </span>
+                    <button
+                        type="button"
+                        className={`lic-kpi-card kpi-verified ${statusFilter === 'verified' ? 'active' : ''}`}
+                        onClick={() => setStatusFilter('verified')}
+                    >
+                        <div className="kpi-top-row">
+                            <span className="kpi-title">Verified Licences</span>
+                            <span className="kpi-badge-icon icon-green">
+                                <CheckCircle2 size={18} />
+                            </span>
+                        </div>
+                        <div className="kpi-metric">{stats.verified}</div>
+                        <div className="kpi-caption">Authorized for active rentals</div>
+                    </button>
+
+                    <button
+                        type="button"
+                        className={`lic-kpi-card kpi-rejected ${statusFilter === 'rejected' ? 'active' : ''}`}
+                        onClick={() => setStatusFilter('rejected')}
+                    >
+                        <div className="kpi-top-row">
+                            <span className="kpi-title">Rejected Licences</span>
+                            <span className="kpi-badge-icon icon-red">
+                                <XCircle size={18} />
+                            </span>
+                        </div>
+                        <div className="kpi-metric">{stats.rejected}</div>
+                        <div className="kpi-caption">Requires customer resubmission</div>
+                    </button>
+
+                    <button
+                        type="button"
+                        className={`lic-kpi-card kpi-expired ${statusFilter === 'expired' ? 'active' : ''}`}
+                        onClick={() => setStatusFilter('expired')}
+                    >
+                        <div className="kpi-top-row">
+                            <span className="kpi-title">Expired Licences</span>
+                            <span className="kpi-badge-icon icon-orange">
+                                <AlertTriangle size={18} />
+                            </span>
+                        </div>
+                        <div className="kpi-metric">{stats.expired}</div>
+                        <div className="kpi-caption">Validity elapsed — renewal needed</div>
+                    </button>
+                </section>
+
+                {/* 3. SEARCH & FILTERS TOOLBAR */}
+                <section className="licenses-toolbar-card" aria-label="Search and filter licences">
+                    <div className="toolbar-controls-row">
+                        <div className="toolbar-search-box">
+                            <Search size={17} className="search-field-icon" aria-hidden="true" />
+                            <input
+                                type="search"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Search by customer name, email, or licence number..."
+                                aria-label="Search customer driving licences"
+                            />
+                        </div>
+
+                        <div className="toolbar-select-group">
+                            <div className="filter-control">
+                                <label htmlFor="lic-status-filter">
+                                    <Filter size={13} /> Status
+                                </label>
+                                <select
+                                    id="lic-status-filter"
+                                    value={statusFilter}
+                                    onChange={(e) => setStatusFilter(e.target.value)}
+                                >
+                                    <option value="all">All Statuses ({stats.total})</option>
+                                    <option value="pending">Pending ({stats.pending})</option>
+                                    <option value="verified">Verified ({stats.verified})</option>
+                                    <option value="rejected">Rejected ({stats.rejected})</option>
+                                    <option value="expired">Expired ({stats.expired})</option>
+                                </select>
+                            </div>
+
+                            <div className="filter-control">
+                                <label htmlFor="lic-class-filter">
+                                    <IdCard size={13} /> Licence Class
+                                </label>
+                                <select
+                                    id="lic-class-filter"
+                                    value={classFilter}
+                                    onChange={(e) => setClassFilter(e.target.value)}
+                                >
+                                    <option value="all">All Classes</option>
+                                    {availableClasses.map((cls) => (
+                                        <option key={cls} value={cls}>
+                                            {cls}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            {hasActiveFilters && (
+                                <button
+                                    type="button"
+                                    className="clear-filters-btn"
+                                    onClick={handleClearFilters}
+                                    title="Reset all filters"
+                                >
+                                    <RotateCcw size={14} />
+                                    <span>Clear Filters</span>
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="toolbar-meta-row">
+                        <span>
+                            Showing <strong>{startRowIndex}–{endRowIndex}</strong> of <strong>{filteredLicenses.length}</strong> matching {filteredLicenses.length === 1 ? 'record' : 'records'}
+                            {hasActiveFilters && ` (filtered from ${stats.total} total)`}
+                        </span>
+                    </div>
+                </section>
+
+                {/* 4. LICENCE RECORDS TABLE */}
+                <section className="licenses-table-card">
+                    {filteredLicenses.length === 0 ? (
+                        <div className="licenses-empty-state">
+                            <div className="empty-icon-wrap">
+                                <IdCard size={34} />
+                            </div>
+                            <h3>{hasActiveFilters ? 'No matching driving licences' : 'No driving licence submissions yet'}</h3>
+                            <p>
+                                {hasActiveFilters
+                                    ? 'Try adjusting your search query, status filter, or licence class selection.'
+                                    : 'Customer driving licence uploads for KYC verification will appear here once submitted.'}
+                            </p>
+                            {hasActiveFilters && (
+                                <button type="button" className="empty-reset-btn" onClick={handleClearFilters}>
+                                    <RotateCcw size={15} />
+                                    <span>Clear Filters</span>
+                                </button>
+                            )}
+                        </div>
+                    ) : (
+                        <>
+                            <div className="licenses-table-wrapper">
+                                <table className="licenses-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Customer</th>
+                                            <th>Licence Number</th>
+                                            <th>Licence Class</th>
+                                            <th>Submission Date</th>
+                                            <th>Expiry Date</th>
+                                            <th>Status</th>
+                                            <th>Documents</th>
+                                            <th>Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {paginatedLicenses.map((lic) => {
+                                            const statusMeta = getStatusMeta(lic.verification_status);
+                                            const StatusIcon = statusMeta.icon;
+                                            const daysLeft = getDaysUntilExpiry(lic.expiry_date);
+                                            const isExpiringSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 30;
+                                            const isExpiredDate = daysLeft !== null && daysLeft < 0;
+
+                                            return (
+                                                <tr key={lic.id} className={`lic-row row-${statusMeta.key}`}>
+                                                    <td>
+                                                        <div className="lic-customer-cell">
+                                                            <div className="lic-avatar" aria-hidden="true">
+                                                                {getInitials(lic.customer_name)}
+                                                            </div>
+                                                            <div className="lic-customer-meta">
+                                                                <strong>{lic.customer_name || 'Customer'}</strong>
+                                                                <span>{lic.customer_email || '—'}</span>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+
+                                                    <td>
+                                                        <div className="lic-number-cell">
+                                                            <span className="lic-number-code">
+                                                                {lic.full_license_number || lic.masked_license_number}
+                                                            </span>
+                                                            <small className="lic-version-tag">
+                                                                Version v{lic.version || 1}
+                                                            </small>
+                                                        </div>
+                                                    </td>
+
+                                                    <td>
+                                                        <span className="lic-class-badge">
+                                                            {String(lic.vehicle_class || 'LMV').toUpperCase()}
+                                                        </span>
+                                                    </td>
+
+                                                    <td>
+                                                        <div className="lic-date-cell">
+                                                            <span>{formatDate(lic.updated_at || lic.created_at)}</span>
+                                                            <small>Submitted</small>
+                                                        </div>
+                                                    </td>
+
+                                                    <td>
+                                                        <div className="lic-expiry-cell">
+                                                            <span className={isExpiredDate ? 'expiry-past' : isExpiringSoon ? 'expiry-soon' : ''}>
+                                                                {formatDate(lic.expiry_date)}
+                                                            </span>
+                                                            {isExpiredDate ? (
+                                                                <small className="expiry-hint past">Expired</small>
+                                                            ) : isExpiringSoon ? (
+                                                                <small className="expiry-hint soon">{daysLeft}d left</small>
+                                                            ) : (
+                                                                <small className="expiry-hint ok">Valid window</small>
+                                                            )}
+                                                        </div>
+                                                    </td>
+
+                                                    <td>
+                                                        <span className={`lic-status-badge status-${statusMeta.key}`}>
+                                                            <StatusIcon size={13} />
+                                                            <span>{statusMeta.label}</span>
+                                                        </span>
+                                                    </td>
+
+                                                    <td>
+                                                        <div className="lic-docs-cell">
+                                                            <button
+                                                                type="button"
+                                                                className={`doc-mini-btn ${lic.has_front ? 'available' : 'missing'}`}
+                                                                disabled={!lic.has_front}
+                                                                onClick={() => openReviewModal(lic, 'dossier')}
+                                                                title={lic.has_front ? 'Preview Front Side' : 'Front document not uploaded'}
+                                                            >
+                                                                <FileText size={13} />
+                                                                <span>Front</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className={`doc-mini-btn ${lic.has_back ? 'available' : 'missing'}`}
+                                                                disabled={!lic.has_back}
+                                                                onClick={() => openReviewModal(lic, 'dossier')}
+                                                                title={lic.has_back ? 'Preview Back Side' : 'Back document not uploaded'}
+                                                            >
+                                                                <FileText size={13} />
+                                                                <span>Back</span>
+                                                            </button>
+                                                        </div>
+                                                    </td>
+
+                                                    <td>
+                                                        <div className="lic-actions-cell">
+                                                            <button
+                                                                type="button"
+                                                                className="lic-review-btn"
+                                                                onClick={() => openReviewModal(lic, 'dossier')}
+                                                            >
+                                                                <Eye size={14} />
+                                                                <span>Review</span>
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            {/* Pagination Controls */}
+                            <div className="licenses-pagination">
+                                <span className="pagination-info">
+                                    Page <strong>{safePage}</strong> of <strong>{totalPages}</strong>
+                                </span>
+
+                                <div className="pagination-buttons">
+                                    <button
+                                        type="button"
+                                        className="page-nav-btn"
+                                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                        disabled={safePage <= 1}
+                                    >
+                                        <ChevronLeft size={16} />
+                                        <span>Prev</span>
+                                    </button>
+
+                                    {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                                        .filter((page) => {
+                                            if (totalPages <= 5) return true;
+                                            return Math.abs(page - safePage) <= 1 || page === 1 || page === totalPages;
+                                        })
+                                        .map((page, index, arr) => {
+                                            const prev = arr[index - 1];
+                                            const showEllipsis = prev && page - prev > 1;
+                                            return (
+                                                <span key={page} className="page-btn-group">
+                                                    {showEllipsis && <span className="page-ellipsis">…</span>}
+                                                    <button
+                                                        type="button"
+                                                        className={`page-num-btn ${safePage === page ? 'active' : ''}`}
+                                                        onClick={() => setCurrentPage(page)}
+                                                    >
+                                                        {page}
+                                                    </button>
+                                                </span>
+                                            );
+                                        })}
+
+                                    <button
+                                        type="button"
+                                        className="page-nav-btn"
+                                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                        disabled={safePage >= totalPages}
+                                    >
+                                        <span>Next</span>
+                                        <ChevronRight size={16} />
+                                    </button>
+                                </div>
+                            </div>
+                        </>
+                    )}
+                </section>
             </div>
 
-            {/* Table */}
-            <section className="admin-lic-table-card">
-                <div className="admin-lic-table-wrapper">
-                    <table className="admin-lic-table">
-                        <thead>
-                            <tr>
-                                <th>Customer</th>
-                                <th>Licence Number</th>
-                                <th>Class</th>
-                                <th>Submission Date</th>
-                                <th>Expiry Date</th>
-                                <th>Status</th>
-                                <th>Documents</th>
-                                <th>Review</th>
-                            </tr>
-                        </thead>
-
-                        <tbody>
-                            {filteredLicenses.map((lic) => {
-                                return (
-                                    <tr key={lic.id}>
-                                        <td>
-                                            <div className="customer-info-cell">
-                                                <div className="customer-avatar-icon">
-                                                    <User size={16} />
-                                                </div>
-                                                <div>
-                                                    <strong className="customer-name">{lic.customer_name}</strong>
-                                                    <span className="customer-email">{lic.customer_email}</span>
-                                                    <small className="user-id-subtext">User ID: #{lic.user_id}</small>
-                                                </div>
-                                            </div>
-                                        </td>
-
-                                        <td>
-                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                                                <span className="masked-lic-pill" title="Middle characters masked for security">
-                                                    {lic.masked_license_number}
-                                                </span>
-                                                <span className="version-pill" title={`Version ${lic.version || 1}`}>
-                                                    v{lic.version || 1}
-                                                </span>
-                                            </div>
-                                        </td>
-
-                                        <td>
-                                            <span className="vehicle-class-pill">
-                                                {lic.vehicle_class || 'LMV'}
-                                            </span>
-                                        </td>
-
-                                        <td>
-                                            <div className="lic-date-cell">
-                                                <Calendar size={13} />
-                                                <span>{lic.created_at ? lic.created_at.split(' ')[0] : '—'}</span>
-                                            </div>
-                                        </td>
-
-                                        <td>
-                                            <div className={`lic-date-cell ${lic.verification_status === 'expired' ? 'date-expired' : ''}`}>
-                                                <Clock size={13} />
-                                                <strong>{lic.expiry_date ? lic.expiry_date.split('T')[0] : '—'}</strong>
-                                            </div>
-                                        </td>
-
-                                        <td>
-                                            {getStatusPill(lic.verification_status)}
-                                        </td>
-
-                                        <td>
-                                            <div className="doc-count-tags">
-                                                {lic.has_front && <span className="doc-tag">Front</span>}
-                                                {lic.has_back && <span className="doc-tag">Back</span>}
-                                            </div>
-                                        </td>
-
-                                        <td>
-                                            <button
-                                                type="button"
-                                                className="review-doc-btn"
-                                                onClick={() => {
-                                                    setSelectedLicense(lic);
-                                                    setModalTab('dossier');
-                                                    setDocViewerSide('front');
-                                                    setShowRejectPrompt(false);
-                                                }}
-                                            >
-                                                <Eye size={14} />
-                                                Inspect & Verify
-                                            </button>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-
-                            {!loading && filteredLicenses.length === 0 && (
-                                <tr>
-                                    <td colSpan="8" className="admin-lic-empty">
-                                        {licenses.length === 0
-                                            ? 'No driving licences submitted by customers yet.'
-                                            : 'No submissions match your active filter.'}
-                                    </td>
-                                </tr>
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </section>
-
-            {/* Inspection & Verification Modal */}
+            {/* 5. LICENCE REVIEW & COMPLIANCE MODAL */}
             {selectedLicense && (
-                <div
-                    className="lic-modal-backdrop"
-                    onClick={() => { if (!actionLoading) setSelectedLicense(null); }}
-                >
-                    <div className="lic-modal-container" onClick={(e) => e.stopPropagation()}>
-                        <header className="lic-modal-header">
-                            <div>
-                                <span className="lic-modal-eyebrow">
-                                    <IdCard size={14} /> LICENCE VERIFICATION DOSSIER
-                                </span>
-                                <h2>Review Driving Licence: {selectedLicense.customer_name}</h2>
-                                <span className="doc-version-tag" style={{ marginLeft: '4px', verticalAlign: 'middle' }}>
-                                    Active: v{selectedLicense.version || 1}
-                                </span>
+                <div className="lic-modal-backdrop" onClick={closeReviewModal} role="presentation">
+                    <div
+                        className="lic-review-modal"
+                        onClick={(e) => e.stopPropagation()}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="lic-modal-title"
+                    >
+                        {/* Modal Header */}
+                        <div className="lic-modal-header">
+                            <div className="modal-title-group">
+                                <div className="modal-eyebrow-row">
+                                    <span className="modal-id-pill">Licence #{selectedLicense.id}</span>
+                                    <span className="modal-ver-pill">Version v{selectedLicense.version || 1}</span>
+                                    <span className={`lic-status-badge status-${getStatusMeta(selectedLicense.verification_status).key}`}>
+                                        {getStatusMeta(selectedLicense.verification_status).label}
+                                    </span>
+                                </div>
+                                <h2 id="lic-modal-title">{selectedLicense.customer_name}</h2>
+                                <p className="modal-customer-sub">{selectedLicense.customer_email}</p>
                             </div>
+
                             <button
                                 type="button"
                                 className="lic-modal-close"
-                                onClick={() => setSelectedLicense(null)}
-                                disabled={actionLoading}
+                                onClick={closeReviewModal}
+                                aria-label="Close review modal"
                             >
                                 <X size={20} />
                             </button>
-                        </header>
+                        </div>
 
-                        {/* Modal Navigation Tabs */}
-                        <div className="lic-side-tabs" style={{ padding: '8px 24px', borderBottom: '1px solid var(--color-border, #cbd5e1)', background: 'var(--color-bg-secondary, #f8fafc)' }}>
+                        {/* Modal Tabs */}
+                        <div className="lic-modal-tabs" role="tablist">
                             <button
                                 type="button"
-                                className={`lic-side-btn ${modalTab === 'dossier' ? 'active' : ''}`}
-                                onClick={() => loadModalTabContent('dossier', selectedLicense.id)}
+                                role="tab"
+                                aria-selected={activeTab === 'dossier'}
+                                className={`modal-tab-btn ${activeTab === 'dossier' ? 'active' : ''}`}
+                                onClick={() => handleTabSwitch('dossier')}
                             >
-                                Dossier & Inspection
+                                <IdCard size={15} />
+                                <span>Dossier &amp; Documents</span>
                             </button>
                             <button
                                 type="button"
-                                className={`lic-side-btn ${modalTab === 'history' ? 'active' : ''}`}
-                                onClick={() => loadModalTabContent('history', selectedLicense.id)}
+                                role="tab"
+                                aria-selected={activeTab === 'history'}
+                                className={`modal-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
+                                onClick={() => handleTabSwitch('history')}
                             >
-                                Version History
+                                <History size={15} />
+                                <span>Version History</span>
                             </button>
                             <button
                                 type="button"
-                                className={`lic-side-btn ${modalTab === 'audit' ? 'active' : ''}`}
-                                onClick={() => loadModalTabContent('audit', selectedLicense.id)}
+                                role="tab"
+                                aria-selected={activeTab === 'audit'}
+                                className={`modal-tab-btn ${activeTab === 'audit' ? 'active' : ''}`}
+                                onClick={() => handleTabSwitch('audit')}
                             >
-                                Verification Audit Trail
+                                <ClipboardList size={15} />
+                                <span>Verification Audit</span>
                             </button>
                         </div>
 
+                        {/* Modal Body */}
                         <div className="lic-modal-body">
-                            {modalTab === 'dossier' ? (
-                                <>
-                                    {/* Customer Details Grid */}
-                                    <div className="lic-details-panel">
-                                        <h3>Licence Information</h3>
-                                        <div className="lic-details-grid">
-                                            <div className="lic-info-item">
-                                                <span>Holder Name</span>
-                                                <strong>{selectedLicense.holder_name}</strong>
-                                            </div>
-                                            <div className="lic-info-item">
-                                                <span>Customer Email</span>
-                                                <strong>{selectedLicense.customer_email}</strong>
-                                            </div>
-                                            <div className="lic-info-item">
+                            {modalFeedback && (
+                                <div className={`modal-feedback feedback-${modalFeedback.type}`} role="status">
+                                    {modalFeedback.type === 'success' ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}
+                                    <span>{modalFeedback.message}</span>
+                                </div>
+                            )}
+
+                            {/* TAB 1: DOSSIER & DOCUMENT PREVIEW */}
+                            {activeTab === 'dossier' && (
+                                <div className="modal-dossier-content">
+                                    {/* Customer & Licence Metadata Grid */}
+                                    <div className="dossier-details-card">
+                                        <h3 className="dossier-section-heading">Licence &amp; Holder Specifications</h3>
+                                        <div className="dossier-info-grid">
+                                            <div className="dossier-field">
                                                 <span>Full Licence Number</span>
-                                                <strong className="unmasked-lic">{selectedLicense.full_license_number || selectedLicense.license_number}</strong>
+                                                <strong className="mono-highlight">
+                                                    {selectedLicense.full_license_number || selectedLicense.masked_license_number}
+                                                </strong>
                                             </div>
-                                            <div className="lic-info-item">
-                                                <span>Authorized Vehicle Class</span>
-                                                <strong>{selectedLicense.vehicle_class || 'LMV'}</strong>
+                                            <div className="dossier-field">
+                                                <span>Name on Licence</span>
+                                                <strong>{selectedLicense.holder_name || selectedLicense.customer_name}</strong>
                                             </div>
-                                            <div className="lic-info-item">
+                                            <div className="dossier-field">
+                                                <span>Vehicle Class</span>
+                                                <strong>{String(selectedLicense.vehicle_class || 'LMV').toUpperCase()}</strong>
+                                            </div>
+                                            <div className="dossier-field">
                                                 <span>Date of Birth</span>
-                                                <strong>{selectedLicense.date_of_birth ? selectedLicense.date_of_birth.split('T')[0] : 'Not specified'}</strong>
+                                                <strong>{formatDate(selectedLicense.date_of_birth)}</strong>
                                             </div>
-                                            <div className="lic-info-item">
+                                            <div className="dossier-field">
                                                 <span>Issue Date</span>
-                                                <strong>{selectedLicense.issue_date ? selectedLicense.issue_date.split('T')[0] : '—'}</strong>
+                                                <strong>{formatDate(selectedLicense.issue_date)}</strong>
                                             </div>
-                                            <div className="lic-info-item">
+                                            <div className="dossier-field">
                                                 <span>Expiry Date</span>
-                                                <strong>{selectedLicense.expiry_date ? selectedLicense.expiry_date.split('T')[0] : '—'}</strong>
+                                                <strong className={getDaysUntilExpiry(selectedLicense.expiry_date) < 0 ? 'text-danger' : ''}>
+                                                    {formatDate(selectedLicense.expiry_date)}
+                                                </strong>
                                             </div>
-                                            <div className="lic-info-item">
-                                                <span>Current Status</span>
-                                                <div>{getStatusPill(selectedLicense.verification_status)}</div>
+                                            <div className="dossier-field">
+                                                <span>Submitted / Updated</span>
+                                                <strong>{formatDateTime(selectedLicense.updated_at || selectedLicense.created_at)}</strong>
+                                            </div>
+                                            <div className="dossier-field">
+                                                <span>Reviewed By</span>
+                                                <strong>
+                                                    {selectedLicense.verified_by_name
+                                                        ? `${selectedLicense.verified_by_name} (${formatDate(selectedLicense.verified_at)})`
+                                                        : 'Not reviewed yet'}
+                                                </strong>
                                             </div>
                                         </div>
 
                                         {selectedLicense.rejection_reason && (
-                                            <div className="lic-rejection-box">
-                                                <span>Rejection Remarks:</span>
+                                            <div className="existing-rejection-box">
+                                                <strong>Recorded Remarks / Rejection Reason:</strong>
                                                 <p>{selectedLicense.rejection_reason}</p>
                                             </div>
                                         )}
-
-                                        {selectedLicense.verified_by_name && (
-                                            <div className="lic-audit-trail">
-                                                <CheckCircle2 size={14} />
-                                                <span>Verified by {selectedLicense.verified_by_name} on {selectedLicense.verified_at}</span>
-                                            </div>
-                                        )}
                                     </div>
 
-                                    {/* Document Viewer Preview */}
-                                    <div className="lic-viewer-panel">
-                                        <div className="lic-viewer-header">
-                                            <h3>Attached Document Inspection</h3>
-                                            <div className="lic-side-tabs">
-                                                <button
-                                                    type="button"
-                                                    className={`lic-side-btn ${docViewerSide === 'front' ? 'active' : ''}`}
-                                                    onClick={() => setDocViewerSide('front')}
-                                                    disabled={!selectedLicense.has_front}
-                                                >
-                                                    Front Side
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className={`lic-side-btn ${docViewerSide === 'back' ? 'active' : ''}`}
-                                                    onClick={() => setDocViewerSide('back')}
-                                                    disabled={!selectedLicense.has_back}
-                                                >
-                                                    Back Side
-                                                </button>
-                                            </div>
-                                        </div>
+                                    {/* Inline Front & Back Document Previews */}
+                                    <div className="dossier-docs-section">
+                                        <h3 className="dossier-section-heading">Uploaded Driving Licence Documents</h3>
+                                        <div className="doc-preview-grid">
+                                            {(['front', 'back']).map((side) => {
+                                                const hasSide = side === 'front' ? selectedLicense.has_front : selectedLicense.has_back;
+                                                const state = docPreviews[side];
+                                                const isPdf = state.type?.includes('pdf');
 
-                                        <div className="lic-preview-container">
-                                            <div className="lic-preview-actions" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                                                <button
-                                                    type="button"
-                                                    className="lic-preview-download-btn"
-                                                    onClick={() => handleDownloadDoc(selectedLicense.id, docViewerSide, 'download')}
-                                                >
-                                                    <Download size={14} />
-                                                    Download {docViewerSide === 'front' ? 'Front Document' : 'Back Document'}
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="lic-preview-download-btn"
-                                                    style={{
-                                                        background: 'var(--color-surface, #ffffff)',
-                                                        color: 'var(--color-text, #1e293b)',
-                                                        border: '1px solid var(--color-border, #cbd5e1)'
-                                                    }}
-                                                    onClick={() => handleDownloadDoc(selectedLicense.id, docViewerSide, 'view')}
-                                                    title="Open document directly in browser tab"
-                                                >
-                                                    <Eye size={14} />
-                                                    View in Browser
-                                                </button>
-                                            </div>
-
-                                            <div className="lic-doc-box">
-                                                <p className="lic-doc-instruction">
-                                                    Click the button above to securely stream and inspect the official {docViewerSide} certificate file from RentIQ storage.
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </>
-                            ) : modalTab === 'history' ? (
-                                <div className="lic-history-container" style={{ width: '100%', padding: '10px' }}>
-                                    <h3>Archived Submissions & Previous Versions ({historyList.length})</h3>
-                                    {modalDataLoading ? (
-                                        <Loader message="Loading previous versions..." />
-                                    ) : historyList.length === 0 ? (
-                                        <p style={{ color: 'var(--text-secondary)', padding: '20px 0' }}>No previous versions on record. This licence is on its initial version (v1).</p>
-                                    ) : (
-                                        <div className="history-table-wrap" style={{ marginTop: '12px' }}>
-                                            <table className="doc-history-table">
-                                                <thead>
-                                                    <tr>
-                                                        <th>Version</th>
-                                                        <th>Licence No</th>
-                                                        <th>Holder</th>
-                                                        <th>Class</th>
-                                                        <th>Expiry Date</th>
-                                                        <th>Archived Date</th>
-                                                        <th>Status</th>
-                                                        <th>Documents</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {historyList.map((ver) => (
-                                                        <tr key={ver.id}>
-                                                            <td><span className="version-pill">v{ver.version_number}</span></td>
-                                                            <td><strong>{ver.license_number}</strong></td>
-                                                            <td>{ver.holder_name}</td>
-                                                            <td>{ver.vehicle_class}</td>
-                                                            <td>{ver.expiry_date ? ver.expiry_date.split('T')[0] : '—'}</td>
-                                                            <td>{ver.archived_at ? new Date(ver.archived_at).toLocaleDateString() : '—'}</td>
-                                                            <td>{getStatusPill(ver.verification_status)}</td>
-                                                            <td>
-                                                                <div style={{ display: 'flex', gap: '6px' }}>
-                                                                    {ver.front_document_path && (
-                                                                        <button
-                                                                            type="button"
-                                                                            className="doc-action-btn view-btn"
-                                                                            style={{ padding: '4px 8px', fontSize: '11px' }}
-                                                                            onClick={() => handleDownloadHistoryDoc(ver.id, 'front')}
+                                                return (
+                                                    <div key={side} className="doc-preview-card">
+                                                        <div className="doc-card-head">
+                                                            <strong>{side === 'front' ? 'Front Side' : 'Back Side'}</strong>
+                                                            {hasSide && (
+                                                                <div className="doc-head-actions">
+                                                                    {state.url && (
+                                                                        <a
+                                                                            href={state.url}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            className="doc-icon-link"
+                                                                            title={`Open ${side} document in new tab`}
                                                                         >
-                                                                            Front
-                                                                        </button>
+                                                                            <ExternalLink size={14} />
+                                                                        </a>
                                                                     )}
-                                                                    {ver.back_document_path && (
-                                                                        <button
-                                                                            type="button"
-                                                                            className="doc-action-btn view-btn"
-                                                                            style={{ padding: '4px 8px', fontSize: '11px' }}
-                                                                            onClick={() => handleDownloadHistoryDoc(ver.id, 'back')}
-                                                                        >
-                                                                            Back
-                                                                        </button>
-                                                                    )}
+                                                                    <button
+                                                                        type="button"
+                                                                        className="doc-download-btn"
+                                                                        onClick={() => handleDownloadDoc(selectedLicense.id, side, selectedLicense.customer_name)}
+                                                                    >
+                                                                        <Download size={13} />
+                                                                        <span>Download</span>
+                                                                    </button>
                                                                 </div>
-                                                            </td>
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    )}
-                                </div>
-                            ) : (
-                                <div className="lic-audit-container" style={{ width: '100%', padding: '10px' }}>
-                                    <h3>Verification Audit Trail ({auditLogs.length})</h3>
-                                    {modalDataLoading ? (
-                                        <Loader message="Loading verification logs..." />
-                                    ) : auditLogs.length === 0 ? (
-                                        <p style={{ color: 'var(--text-secondary)', padding: '20px 0' }}>No verification log records recorded yet.</p>
-                                    ) : (
-                                        <div className="audit-log-list" style={{ marginTop: '12px' }}>
-                                            {auditLogs.map((log) => (
-                                                <div key={log.id} className="audit-log-item">
-                                                    <div className="audit-log-header">
-                                                        <div className="audit-status-transition">
-                                                            <span className={`status-badge-mini ${log.previous_status}`}>{log.previous_status}</span>
-                                                            <span className="audit-arrow">→</span>
-                                                            <span className={`status-badge-mini ${log.new_status}`}>{log.new_status}</span>
+                                                            )}
                                                         </div>
-                                                        <span className="audit-time">{new Date(log.created_at).toLocaleString()}</span>
+
+                                                        <div className="doc-preview-viewport">
+                                                            {!hasSide ? (
+                                                                <div className="doc-placeholder">
+                                                                    <FileText size={28} />
+                                                                    <span>No {side} document uploaded</span>
+                                                                </div>
+                                                            ) : state.loading ? (
+                                                                <div className="doc-placeholder">
+                                                                    <RefreshCw size={22} className="spin-icon" />
+                                                                    <span>Loading secure preview...</span>
+                                                                </div>
+                                                            ) : state.error ? (
+                                                                <div className="doc-placeholder error">
+                                                                    <AlertTriangle size={24} />
+                                                                    <span>{state.error}</span>
+                                                                </div>
+                                                            ) : state.url ? (
+                                                                isPdf ? (
+                                                                    <iframe
+                                                                        src={state.url}
+                                                                        title={`Driving licence ${side} PDF preview`}
+                                                                        className="doc-pdf-frame"
+                                                                    />
+                                                                ) : (
+                                                                    <img
+                                                                        src={state.url}
+                                                                        alt={`Driving licence ${side} side`}
+                                                                        className="doc-img-preview"
+                                                                    />
+                                                                )
+                                                            ) : null}
+                                                        </div>
                                                     </div>
-                                                    <div className="audit-log-body">
-                                                        <p><strong>Remarks:</strong> {log.remarks || 'No remarks recorded'}</p>
-                                                        <span className="audit-admin-meta">Verified by: {log.admin_name || `Admin #${log.admin_id}`} ({log.admin_email || ''})</span>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {/* Compliance Review Actions */}
+                                    <div className="dossier-decision-panel">
+                                        <h3 className="dossier-section-heading">Verification Decision</h3>
+                                        <div className="decision-columns">
+                                            <div className="decision-box approve-box">
+                                                <label htmlFor="approve-remarks-input">
+                                                    Approval Remarks (Optional)
+                                                </label>
+                                                <input
+                                                    id="approve-remarks-input"
+                                                    type="text"
+                                                    value={approvalRemarks}
+                                                    onChange={(e) => setApprovalRemarks(e.target.value)}
+                                                    placeholder="e.g. Clear copy verified, valid class & expiry"
+                                                    disabled={actionLoading}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    className="decision-approve-btn"
+                                                    onClick={handleApprove}
+                                                    disabled={actionLoading}
+                                                >
+                                                    <CheckCircle2 size={16} />
+                                                    <span>{actionLoading ? 'Processing...' : 'Approve & Verify Licence'}</span>
+                                                </button>
+                                            </div>
+
+                                            <div className="decision-box reject-box">
+                                                <label htmlFor="reject-remarks-input">
+                                                    Rejection Remarks (Required for rejection)
+                                                </label>
+                                                <textarea
+                                                    id="reject-remarks-input"
+                                                    rows={2}
+                                                    value={rejectRemarks}
+                                                    onChange={(e) => setRejectRemarks(e.target.value)}
+                                                    placeholder="Explain why the submission is rejected (blurry photo, mismatch, expired)..."
+                                                    disabled={actionLoading}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    className="decision-reject-btn"
+                                                    onClick={handleReject}
+                                                    disabled={actionLoading}
+                                                >
+                                                    <XCircle size={16} />
+                                                    <span>{actionLoading ? 'Processing...' : 'Reject with Remarks'}</span>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* TAB 2: VERSION HISTORY */}
+                            {activeTab === 'history' && (
+                                <div className="modal-history-tab">
+                                    {tabLoading ? (
+                                        <div className="tab-loading-state">
+                                            <RefreshCw size={20} className="spin-icon" />
+                                            <span>Loading previous submissions...</span>
+                                        </div>
+                                    ) : historyList.length === 0 ? (
+                                        <div className="tab-empty-state">
+                                            <History size={28} />
+                                            <p>No archived licence versions on record for this customer.</p>
+                                        </div>
+                                    ) : (
+                                        <div className="history-cards-list">
+                                            {historyList.map((ver) => {
+                                                const stMeta = getStatusMeta(ver.verification_status);
+                                                return (
+                                                    <div key={ver.id} className="history-version-card">
+                                                        <div className="hist-card-top">
+                                                            <div className="hist-title-wrap">
+                                                                <span className="hist-ver-badge">v{ver.version_number}</span>
+                                                                <strong>{ver.license_number}</strong>
+                                                                <span className="lic-class-badge">{ver.vehicle_class || 'LMV'}</span>
+                                                            </div>
+                                                            <span className={`lic-status-badge status-${stMeta.key}`}>
+                                                                {stMeta.label}
+                                                            </span>
+                                                        </div>
+                                                        <div className="hist-meta-row">
+                                                            <span>Holder: <strong>{ver.holder_name || '—'}</strong></span>
+                                                            <span>Expiry: <strong>{formatDate(ver.expiry_date)}</strong></span>
+                                                            <span>Archived: <strong>{formatDateTime(ver.archived_at)}</strong></span>
+                                                        </div>
+                                                        {ver.rejection_reason && (
+                                                            <p className="hist-remarks">Remarks: {ver.rejection_reason}</p>
+                                                        )}
+                                                        <div className="hist-doc-actions">
+                                                            {ver.front_document_path && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="doc-download-btn"
+                                                                    onClick={() => handleDownloadHistoryDoc(ver.id, ver.version_number, 'front')}
+                                                                >
+                                                                    <Download size={13} />
+                                                                    <span>Download Front</span>
+                                                                </button>
+                                                            )}
+                                                            {ver.back_document_path && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="doc-download-btn"
+                                                                    onClick={() => handleDownloadHistoryDoc(ver.id, ver.version_number, 'back')}
+                                                                >
+                                                                    <Download size={13} />
+                                                                    <span>Download Back</span>
+                                                                </button>
+                                                            )}
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     )}
                                 </div>
                             )}
+
+                            {/* TAB 3: AUDIT TRAIL */}
+                            {activeTab === 'audit' && (
+                                <div className="modal-audit-tab">
+                                    {tabLoading ? (
+                                        <div className="tab-loading-state">
+                                            <RefreshCw size={20} className="spin-icon" />
+                                            <span>Loading verification audit trail...</span>
+                                        </div>
+                                    ) : auditLogs.length === 0 ? (
+                                        <div className="tab-empty-state">
+                                            <ClipboardList size={28} />
+                                            <p>No verification audit events logged yet for this licence.</p>
+                                        </div>
+                                    ) : (
+                                        <ol className="audit-timeline">
+                                            {auditLogs.map((log) => (
+                                                <li key={log.id} className="audit-entry">
+                                                    <div className="audit-dot" aria-hidden="true" />
+                                                    <div className="audit-entry-card">
+                                                        <div className="audit-entry-head">
+                                                            <div className="audit-transition">
+                                                                <span className="status-chip-muted">
+                                                                    {log.previous_status || 'submitted'}
+                                                                </span>
+                                                                <span className="transition-arrow">→</span>
+                                                                <span className={`lic-status-badge status-${getStatusMeta(log.new_status).key}`}>
+                                                                    {log.new_status}
+                                                                </span>
+                                                            </div>
+                                                            <time className="audit-time">{formatDateTime(log.created_at)}</time>
+                                                        </div>
+                                                        <div className="audit-actor">
+                                                            Action by: <strong>{log.admin_name || 'System'}</strong>
+                                                            {log.admin_email && <span> ({log.admin_email})</span>}
+                                                        </div>
+                                                        {log.remarks && (
+                                                            <p className="audit-remarks">&ldquo;{log.remarks}&rdquo;</p>
+                                                        )}
+                                                    </div>
+                                                </li>
+                                            ))}
+                                        </ol>
+                                    )}
+                                </div>
+                            )}
                         </div>
-
-                        {/* Rejection Prompt Form */}
-                        {showRejectPrompt && (
-                            <form className="lic-reject-form" onSubmit={handleReject}>
-                                <div className="reject-header">
-                                    <AlertTriangle size={18} className="reject-icon" />
-                                    <h4>Specify Rejection Reason (Dispatched to Customer)</h4>
-                                </div>
-                                <textarea
-                                    rows={3}
-                                    required
-                                    value={rejectionReason}
-                                    onChange={(e) => setRejectionReason(e.target.value)}
-                                    placeholder="e.g. Document image is illegible or blurry; Expiration date has elapsed; Licence name does not match user account."
-                                />
-                                <div className="reject-actions">
-                                    <button
-                                        type="button"
-                                        className="lic-cancel-btn"
-                                        onClick={() => setShowRejectPrompt(false)}
-                                        disabled={actionLoading}
-                                    >
-                                        Cancel
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        className="lic-confirm-reject-btn"
-                                        disabled={actionLoading}
-                                    >
-                                        {actionLoading ? 'Rejecting...' : 'Confirm Rejection'}
-                                    </button>
-                                </div>
-                            </form>
-                        )}
-
-                        {/* Modal Footer with Actions */}
-                        {!showRejectPrompt && (
-                            <footer className="lic-modal-footer">
-                                <button
-                                    type="button"
-                                    className="lic-cancel-btn"
-                                    onClick={() => setSelectedLicense(null)}
-                                    disabled={actionLoading}
-                                >
-                                    Close
-                                </button>
-
-                                <div className="lic-footer-action-buttons">
-                                    <button
-                                        type="button"
-                                        className="lic-reject-action-btn"
-                                        onClick={() => setShowRejectPrompt(true)}
-                                        disabled={actionLoading}
-                                    >
-                                        <XCircle size={15} />
-                                        Reject Licence
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        className="lic-approve-action-btn"
-                                        onClick={() => handleApprove(selectedLicense.id)}
-                                        disabled={actionLoading || selectedLicense.verification_status === 'verified'}
-                                    >
-                                        <Check size={15} strokeWidth={2.5} />
-                                        {actionLoading ? 'Verifying...' : selectedLicense.verification_status === 'verified' ? 'Already Verified' : 'Approve & Verify Licence'}
-                                    </button>
-                                </div>
-                            </footer>
-                        )}
                     </div>
                 </div>
             )}

@@ -1,5 +1,4 @@
 const db = require('../config/db');
-const { calculateDocumentStatus } = require('../utils/documentStatusHelper');
 const {
     evaluateVehicleAvailability,
     batchEvaluateVehicleAvailability
@@ -31,7 +30,6 @@ function formatPublicVehicle(v) {
             text: v.is_available ? 'Available' : 'Unavailable',
             variant: v.is_available ? 'success' : 'danger'
         },
-        compliance: v.compliance || null,
         image_url: v.image_url,
         manufacturing_year: v.manufacturing_year ? Number(v.manufacturing_year) : null,
         vehicle_color: v.vehicle_color,
@@ -281,8 +279,7 @@ const getVehicleById = async (req, res) => {
             availability_code: evalResult.statusCode,
             availability_reason: evalResult.displayReason,
             customer_message: evalResult.customerMessage,
-            availability_badge: evalResult.badge,
-            compliance: evalResult.compliance
+            availability_badge: evalResult.badge
         });
 
         return res.status(200).json({
@@ -292,9 +289,7 @@ const getVehicleById = async (req, res) => {
             availability_status: evalResult.availabilityStatus,
             availability_code: evalResult.statusCode,
             unavailability_reason: evalResult.customerMessage,
-            unavailability_code: evalResult.statusCode,
-            compliance: evalResult.compliance,
-            maintenance: evalResult.maintenance
+            unavailability_code: evalResult.statusCode
         });
     } catch (error) {
         console.error('Error fetching vehicle:', error.message);

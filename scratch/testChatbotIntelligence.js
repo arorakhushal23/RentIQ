@@ -158,13 +158,13 @@ async function runIntelligenceVerification() {
     assert(textLower12.includes('cancellation') && textLower12.includes('24 hours') && textLower12.includes('free'), 'Explains 100% free cancellation up to 24 hours prior to pickup');
     history.push({ role: 'user', content: q12 }, { role: 'assistant', content: res12.message });
 
-    // 13. "Do you provide doorstep delivery?"
-    console.log('\n[TEST 13] "Do you provide doorstep delivery?"');
-    const q13 = 'Do you provide doorstep delivery?';
+    // 13. "How is the rental price calculated?"
+    console.log('\n[TEST 13] "How is the rental price calculated?"');
+    const q13 = 'How is the rental price calculated?';
     const res13 = await processChatMessage(q13, history);
     console.log('AI Response:', res13.message);
     const textLower13 = res13.message.toLowerCase();
-    assert(textLower13.includes('delivery') && (textLower13.includes('15') || textLower13.includes('hub')), 'Explains doorstep delivery at ₹15/km or free hub pickup');
+    assert(textLower13.includes('hourly') || textLower13.includes('daily') || textLower13.includes('price'), 'Explains transparent hourly/daily rental pricing without hidden charges');
     history.push({ role: 'user', content: q13 }, { role: 'assistant', content: res13.message });
 
     // 14. "How does the vehicle inspection process work?"

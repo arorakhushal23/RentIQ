@@ -2,16 +2,13 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
     Shield,
-    CheckCircle2,
     Calendar,
     Fuel,
     Gauge,
     Users,
     Key,
     Layers,
-    FileCheck,
     AlertCircle,
-    Award,
     Sparkles,
     Wind,
     Radio,
@@ -21,8 +18,7 @@ import {
     Briefcase,
     Zap,
     ChevronRight,
-    IdCard,
-    AlertTriangle
+    IdCard
 } from 'lucide-react';
 import axiosInstance from '../../api/axiosInstance';
 import BookingForm from '../../components/booking/BookingForm';
@@ -66,7 +62,7 @@ function VehicleDetails() {
     if (loading) {
         return (
             <main className="vehicle-details-page loading-center">
-                <Loader message="Loading vehicle specifications and compliance status..." />
+                <Loader message="Loading vehicle specifications..." />
             </main>
         );
     }
@@ -88,12 +84,6 @@ function VehicleDetails() {
 
     const imageUrl = getVehicleImageUrl(vehicle);
     const isAvailable = Boolean(vehicle.is_available);
-    const compliance = vehicle.compliance || {
-        rc_verified: true,
-        insurance_active: true,
-        puc_certified: true,
-        commercial_fitness: true
-    };
 
     return (
         <main className="vehicle-details-page">
@@ -119,16 +109,8 @@ function VehicleDetails() {
                                 onError={handleVehicleImageError}
                             />
                             <div className="vehicle-hero-floating-badges">
-                                <span className={`vehicle-avail-pill ${
-                                    isAvailable
-                                        ? 'pill-available'
-                                        : vehicle.availability_status === 'compliance_required'
-                                            ? 'pill-compliance'
-                                            : vehicle.availability_status === 'under_maintenance'
-                                                ? 'pill-maintenance'
-                                                : 'pill-unavailable'
-                                }`}>
-                                    {vehicle.availability_badge?.text || (isAvailable ? 'Available for Rent' : vehicle.availability_status === 'compliance_required' ? 'Compliance Required' : vehicle.availability_status === 'under_maintenance' ? 'Under Maintenance' : 'Currently Unavailable')}
+                                <span className={`vehicle-avail-pill ${isAvailable ? 'pill-available' : 'pill-unavailable'}`}>
+                                    {vehicle.availability_badge?.text || (isAvailable ? 'Available for Rent' : 'Currently Unavailable')}
                                 </span>
                                 <span className="vehicle-cat-pill">{vehicle.category}</span>
                             </div>
@@ -211,13 +193,6 @@ function VehicleDetails() {
                             onClick={() => setActiveSection('rental')}
                         >
                             Rental Terms
-                        </button>
-                        <button
-                            type="button"
-                            className={`section-nav-btn ${activeSection === 'compliance' ? 'active' : ''}`}
-                            onClick={() => setActiveSection('compliance')}
-                        >
-                            Compliance Status
                         </button>
                     </div>
 
@@ -414,69 +389,6 @@ function VehicleDetails() {
                             </section>
                         )}
 
-                        {/* 6. DOCUMENTS & COMPLIANCE STATUS */}
-                        {activeSection === 'compliance' && (
-                            <section className="vehicle-content-section">
-                                <h2>Documents & Legal Compliance Status</h2>
-                                <p className="compliance-intro">
-                                    RentIQ enforces rigorous compliance audits. All mandatory statutory documentation is verified before vehicles are made available for rental.
-                                </p>
-
-                                {vehicle.availability_status === 'compliance_required' && (
-                                    <div className="compliance-notice-banner" role="alert">
-                                        <AlertTriangle size={20} className="compliance-notice-icon" />
-                                        <div className="compliance-notice-text">
-                                            <strong>Compliance Verification in Progress</strong>
-                                            <p>{vehicle.customer_message || 'This vehicle is temporarily unavailable because mandatory compliance documents require attention.'}</p>
-                                        </div>
-                                    </div>
-                                )}
-
-                                <div className="compliance-status-cards">
-                                    <div className={`compliance-card ${compliance.rc_verified ? 'verified' : 'attention'}`}>
-                                        <div className={`comp-icon ${compliance.rc_verified ? '' : 'attention'}`}><FileCheck size={20} /></div>
-                                        <div className="comp-info">
-                                            <strong>Registration Certificate (RC)</strong>
-                                            <span>{compliance.rc_verified ? 'Verified & RTO Cleared' : 'Mandatory Verification Required'}</span>
-                                        </div>
-                                        <span className={`comp-status-badge ${compliance.rc_verified ? 'valid' : 'attention'}`}>
-                                            {compliance.rc_verified ? 'Compliant' : 'Attention Required'}
-                                        </span>
-                                    </div>
-
-                                    <div className={`compliance-card ${compliance.insurance_active ? 'verified' : 'attention'}`}>
-                                        <div className={`comp-icon ${compliance.insurance_active ? '' : 'attention'}`}><ShieldCheck size={20} /></div>
-                                        <div className="comp-info">
-                                            <strong>Comprehensive Motor Insurance</strong>
-                                            <span>{compliance.insurance_active ? 'Active Commercial Coverage' : 'Mandatory Policy Required'}</span>
-                                        </div>
-                                        <span className={`comp-status-badge ${compliance.insurance_active ? 'valid' : 'attention'}`}>
-                                            {compliance.insurance_active ? 'Active' : 'Attention Required'}
-                                        </span>
-                                    </div>
-
-                                    <div className={`compliance-card ${compliance.puc_certified ? 'verified' : 'attention'}`}>
-                                        <div className={`comp-icon ${compliance.puc_certified ? '' : 'attention'}`}><CheckCircle2 size={20} /></div>
-                                        <div className="comp-info">
-                                            <strong>Pollution Under Control (PUC)</strong>
-                                            <span>{compliance.puc_certified ? 'BS6 Certified Emission Standard' : 'Mandatory Certification Required'}</span>
-                                        </div>
-                                        <span className={`comp-status-badge ${compliance.puc_certified ? 'valid' : 'attention'}`}>
-                                            {compliance.puc_certified ? 'Certified' : 'Attention Required'}
-                                        </span>
-                                    </div>
-
-                                    <div className="compliance-card verified">
-                                        <div className="comp-icon"><Award size={20} /></div>
-                                        <div className="comp-info">
-                                            <strong>Roadworthiness & Fitness Inspection</strong>
-                                            <span>Annual Commercial Fitness Cleared</span>
-                                        </div>
-                                        <span className="comp-status-badge valid">Approved</span>
-                                    </div>
-                                </div>
-                            </section>
-                        )}
                     </div>
                 </div>
 

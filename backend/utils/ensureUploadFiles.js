@@ -45,9 +45,7 @@ function ensureUploadFiles() {
 
     const subDirs = [
         'customer_licenses',
-        'vehicle_documents',
         'inspection_photos',
-        'maintenance_invoices',
         'agreements'
     ];
 
@@ -77,27 +75,6 @@ function ensureUploadFiles() {
         if (!fs.existsSync(filePath)) {
             const buffer = file.endsWith('.pdf') ? VALID_PDF_BUFFER : VALID_PNG_BUFFER;
             fs.writeFileSync(filePath, buffer);
-        }
-    }
-
-    // Seeded vehicle compliance documents referenced in test database
-    const vehicleDocsDir = path.resolve(baseUploadsDir, 'vehicle_documents');
-    const demoVehicleDocs = [
-        'sample_rc_swift.pdf',
-        'sample_insurance_swift.pdf',
-        'sample_puc_swift.pdf',
-        'sample_rc_i20.pdf',
-        'sample_insurance_i20.pdf',
-        'sample_puc_i20.pdf',
-        'sample_rc_verna.pdf',
-        'sample_insurance_verna.pdf',
-        'sample_puc_verna.pdf'
-    ];
-
-    for (const file of demoVehicleDocs) {
-        const filePath = path.resolve(vehicleDocsDir, file);
-        if (!fs.existsSync(filePath)) {
-            fs.writeFileSync(filePath, VALID_PDF_BUFFER);
         }
     }
 }

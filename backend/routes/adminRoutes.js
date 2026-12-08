@@ -18,21 +18,6 @@ const {
     updateBookingStatus
 } = require('../controllers/adminBookingController');
 const {
-    getVehicleDocuments,
-    uploadDocument,
-    renewDocument,
-    verifyDocument,
-    rejectDocument,
-    updateDocument,
-    deleteDocument,
-    downloadDocument,
-    getDocumentVersions,
-    downloadDocumentVersion,
-    getDocumentVerificationLogs,
-    triggerFleetExpiryScan,
-    getDocumentAlerts
-} = require('../controllers/vehicleDocumentController');
-const {
     getAllLicenses,
     getLicenseById,
     verifyLicense,
@@ -42,14 +27,6 @@ const {
     downloadAdminLicenseHistoryDoc,
     getLicenseVerificationLogs
 } = require('../controllers/licenseController');
-const {
-    getDeliveryPricing,
-    updateDeliveryPricing,
-    getAllServiceHubsAdmin,
-    createServiceHub,
-    deleteServiceHub,
-    getBookingLocationsMap
-} = require('../controllers/locationController');
 const {
     createInspection,
     uploadPhotos,
@@ -64,7 +41,6 @@ const {
     ensureAgreementExists
 } = require('../controllers/agreementController');
 const {
-    uploadVehicleDocument,
     uploadInspectionPhotos
 } = require('../utils/fileUpload');
 
@@ -88,21 +64,6 @@ router.post('/vehicles', createVehicle);
 router.put('/vehicles/:id', updateVehicle);
 router.patch('/vehicles/:id/status', updateVehicleStatus);
 
-// Vehicle Document management
-router.get('/documents/alerts', getDocumentAlerts);
-router.post('/documents/scan-expiry', triggerFleetExpiryScan);
-router.get('/vehicles/:vehicleId/documents', getVehicleDocuments);
-router.post('/vehicles/:vehicleId/documents', uploadVehicleDocument.single('file'), uploadDocument);
-router.post('/documents/:id/renew', uploadVehicleDocument.single('file'), renewDocument);
-router.patch('/documents/:id/verify', verifyDocument);
-router.patch('/documents/:id/reject', rejectDocument);
-router.put('/documents/:id', updateDocument);
-router.delete('/documents/:id', deleteDocument);
-router.get('/documents/:id/download', downloadDocument);
-router.get('/documents/:id/versions', getDocumentVersions);
-router.get('/documents/versions/:versionId/download', downloadDocumentVersion);
-router.get('/documents/:id/verification-logs', getDocumentVerificationLogs);
-
 // Customer Driving Licence verification
 router.get('/licenses', getAllLicenses);
 router.get('/licenses/:id', getLicenseById);
@@ -117,14 +78,6 @@ router.get('/licenses/:id/verification-logs', getLicenseVerificationLogs);
 router.get('/bookings', getAllBookings);
 router.get('/bookings/:id', getBookingById);
 router.patch('/bookings/:id/status', updateBookingStatus);
-
-// Location & Delivery Pricing Management
-router.get('/locations/pricing', getDeliveryPricing);
-router.put('/locations/pricing', updateDeliveryPricing);
-router.get('/locations/hubs', getAllServiceHubsAdmin);
-router.post('/locations/hubs', createServiceHub);
-router.delete('/locations/hubs/:id', deleteServiceHub);
-router.get('/locations/routes', getBookingLocationsMap);
 
 // Vehicle Inspection System (Pickup & Return)
 router.get('/inspections', getAllInspectionsAdmin);

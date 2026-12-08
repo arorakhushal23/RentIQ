@@ -13,14 +13,10 @@ const adminRoutes = require('./routes/adminRoutes');
 const wishlistRoutes = require('./routes/wishlistRoutes');
 const licenseRoutes = require('./routes/licenseRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
-const locationRoutes = require('./routes/locationRoutes');
 const agreementRoutes = require('./routes/agreementRoutes');
 const inspectionRoutes = require('./routes/inspectionRoutes');
-const maintenanceRoutes = require('./routes/maintenanceRoutes');
-const pricingRoutes = require('./routes/pricingRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const { ensureUploadFiles } = require('./utils/ensureUploadFiles');
-const { startExpiryScanScheduler } = require('./services/documentExpiryService');
 
 // Initialize upload storage and seeded sample documents
 ensureUploadFiles();
@@ -42,11 +38,8 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/wishlist', wishlistRoutes);
 app.use('/api/licenses', licenseRoutes);
 app.use('/api/notifications', notificationRoutes);
-app.use('/api/locations', locationRoutes);
 app.use('/api/agreements', agreementRoutes);
 app.use('/api/inspections', inspectionRoutes);
-app.use('/api/maintenance', maintenanceRoutes);
-app.use('/api/pricing', pricingRoutes);
 app.use('/api/ai', aiRoutes);
 
 app.get('/api/health', async (req, res) => {
@@ -75,7 +68,6 @@ app.listen(PORT, async () => {
     try {
         await db.query('SELECT 1');
         console.log('Database connected successfully');
-        startExpiryScanScheduler();
     } catch (error) {
         console.error(
             'Database connection failed on startup:',

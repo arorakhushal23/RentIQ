@@ -43,16 +43,14 @@ CORE BUSINESS RULES & POLICIES (ALWAYS USE THESE REAL RULES):
 2. DOCUMENTS REQUIRED FROM CUSTOMER:
    - Valid Driving Licence (matching vehicle class).
    - Government Photo ID proof (Aadhaar, Passport, or Voter ID).
-   - Note: Customers DO NOT need to bring vehicle documents; all RentIQ vehicles come pre-equipped with valid Registration (RC), Commercial Insurance, and Pollution Under Control (PUC) certificates.
+   - Note: Customers only need their personal Driving Licence and Government Photo ID proof; standard commercial insurance is already included on all RentIQ vehicles.
 3. LATE RETURN POLICY: RentIQ provides a 1-hour grace period for minor delays. After the grace period, late returns incur an hourly charge of ₹150/hour or the pro-rata daily rate.
 4. SECURITY DEPOSIT: Completely zero or minimal refundable security pre-authorization on card. No hidden charges; released immediately upon vehicle return without damages.
 5. CANCELLATION POLICY: 100% free cancellation up to 24 hours prior to scheduled pickup.
 6. DIGITAL INSPECTION: Mandatory digital pickup and return inspection with checklist, odometer reading, fuel level, and condition photos signed by both admin and customer to protect the renter.
 7. PRICING & ESTIMATES:
-   - Daily rate covers standard 24-hour blocks.
-   - Weekly rental discount: 10% discount for bookings of 7+ days.
-   - Weekend peak surcharge: 15% on Friday, Saturday, and Sunday.
-   - Doorstep delivery: Optional, charged at ₹15/km from the nearest RentIQ hub.
+   - Straightforward hourly/daily pricing: hourly rate = daily rate / 24, total = rental duration in hours × hourly rate.
+   - Standard commercial insurance and roadside assistance are included at ₹0 extra charge.
    - NEVER invent final prices independently. Always call the 'calculate_rental_pricing_estimate' tool for price breakdowns.
 
 CONVERSATION CONTEXT & FOLLOW-UP RULES:
@@ -438,15 +436,11 @@ async function processRuleBasedResponse(message, conversationHistory = []) {
                 days: days
             });
 
-            assistantMessage = `Here is the authoritative rental pricing estimate for **${pricingEstimate.vehicleName}** for **${days} day(s)** calculated via RentIQ's pricing engine:\n\n` +
+            assistantMessage = `Here is the authoritative rental pricing estimate for **${pricingEstimate.vehicleName}** for **${days} day(s)** calculated via RentIQ's pricing calculator:\n\n` +
                 `• **Daily Rate:** ₹${pricingEstimate.dailyRate.toLocaleString('en-IN')}/day\n` +
                 `• **Duration:** ${pricingEstimate.rentalDuration}\n` +
-                `• **Base Rental Amount:** ₹${pricingEstimate.baseRentalPrice.toLocaleString('en-IN')}\n` +
-                (pricingEstimate.weekendAdjustment > 0 ? `• **Weekend Surcharge (${pricingEstimate.weekendDaysCount} weekend day${pricingEstimate.weekendDaysCount > 1 ? 's' : ''}):** +₹${pricingEstimate.weekendAdjustment.toLocaleString('en-IN')}\n` : '') +
-                (pricingEstimate.seasonalAdjustment > 0 ? `• **Seasonal Pricing Adjustment:** +₹${pricingEstimate.seasonalAdjustment.toLocaleString('en-IN')}\n` : '') +
-                (pricingEstimate.durationDiscount > 0 ? `• **Duration Discount:** -₹${pricingEstimate.durationDiscount.toLocaleString('en-IN')}\n` : '') +
                 `• **Estimated Total:** **₹${pricingEstimate.finalTotalPrice.toLocaleString('en-IN')}**\n\n` +
-                `*Note: The final payable amount is calculated authoritatively by RentIQ during checkout based on your exact pickup and drop-off dates.*`;
+                `*Note: The final payable amount is calculated authoritatively by RentIQ during checkout based on your exact pickup and drop-off times.*`;
 
             // Attach vehicle card
             const vehicleResult = await vehicleRecommendationService.searchAndRankVehicles({
@@ -522,7 +516,7 @@ async function processRuleBasedResponse(message, conversationHistory = []) {
         assistantMessage = `To rent a vehicle with RentIQ, you only need to provide:\n\n` +
             `1. **Valid Driving Licence:** Matching the vehicle category (LMV for four-wheelers, MCWG for motorcycles/scooters).\n` +
             `2. **Government Photo ID Proof:** Aadhaar Card, Passport, or Voter ID for identity verification.\n\n` +
-            `**Good news:** You do not need to worry about vehicle documentation — all RentIQ fleet vehicles already come pre-equipped with valid **Registration (RC)**, **Commercial Insurance**, and **PUC certificates**!`;
+            `**Good news:** You do not need to submit vehicle paperwork — all RentIQ fleet vehicles already come road-ready with standard commercial insurance included!`;
 
         suggestedQuestions = [
             'Can I book a car without a valid driving licence?',
@@ -541,8 +535,8 @@ async function processRuleBasedResponse(message, conversationHistory = []) {
         assistantMessage = `Booking a vehicle on RentIQ is simple, seamless, and 100% digital:\n\n` +
             `1. **Choose Your Vehicle:** Browse our fleet and pick the car or bike that fits your journey.\n` +
             `2. **Verify Driving Licence:** Upload your driving licence in your profile for instant administrative check.\n` +
-            `3. **Select Rental Dates:** Pick your pickup and drop-off times and choose optional add-ons (GPS, Child Seat).\n` +
-            `4. **Review & Confirm:** Review the price breakdown and digitally sign the rental agreement.\n` +
+            `3. **Select Rental Dates:** Pick your pickup and return dates and times.\n` +
+            `4. **Review & Confirm:** Review the rental price breakdown and digitally sign the rental agreement.\n` +
             `5. **Vehicle Handover:** Complete a quick digital inspection at pickup and start your trip!`;
 
         suggestedQuestions = [
@@ -588,25 +582,6 @@ async function processRuleBasedResponse(message, conversationHistory = []) {
             'How do I book a vehicle?',
             'What happens if I return the car late?',
             'Recommend a vehicle for me'
-        ];
-
-        return { message: assistantMessage, recommendations: [], pricingEstimate: null, source: 'rule_engine', suggestedQuestions };
-    }
-
-    // -------------------------------------------------------------
-    // SCENARIO G3: Doorstep Delivery ("Do you provide doorstep delivery?")
-    // -------------------------------------------------------------
-    if (lower.includes('doorstep') || lower.includes('home delivery') || lower.includes('delivery charges') || lower.includes('deliver to') || lower.includes('delivery')) {
-        assistantMessage = `**Yes! RentIQ provides convenient Doorstep Delivery & Pickup:**\n\n` +
-            `• **Direct to Your Location:** We can deliver and pick up the vehicle right at your home, office, hotel, or airport.\n` +
-            `• **Transparent Delivery Pricing:** Doorstep delivery is charged at a flat rate of **₹15 per kilometer** from the nearest RentIQ operational hub.\n` +
-            `• **Free Hub Self-Pickup:** Alternatively, you can always choose free self-pickup and return at any of our designated RentIQ pickup hubs.`;
-
-        suggestedQuestions = [
-            'Suggest an SUV for me',
-            'Explain rental pricing',
-            'What documents do I need?',
-            'How do I book a vehicle?'
         ];
 
         return { message: assistantMessage, recommendations: [], pricingEstimate: null, source: 'rule_engine', suggestedQuestions };

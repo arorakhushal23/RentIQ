@@ -20,15 +20,11 @@ function VehicleCard({
     const isEv = category && category.toLowerCase() === 'ev';
 
     const statusPillText = availabilityBadge?.text || (
-        availabilityStatus === 'compliance_required' ? 'Compliance Required' :
-        availabilityStatus === 'under_maintenance' ? 'Under Maintenance' :
         availabilityStatus === 'unavailable' ? 'Unavailable' :
         isAvailable ? 'Available' : 'Unavailable'
     );
 
     const statusPillClass = (
-        availabilityStatus === 'compliance_required' ? 'pill-compliance' :
-        availabilityStatus === 'under_maintenance' ? 'pill-maintenance' :
         availabilityStatus === 'available' || isAvailable ? 'pill-available' :
         'pill-unavailable'
     );

@@ -19,11 +19,8 @@ import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminVehicles from './pages/admin/AdminVehicles';
 import AdminBookings from './pages/admin/AdminBookings';
 import AdminLicenses from './pages/admin/AdminLicenses';
-import AdminLocations from './pages/admin/AdminLocations';
 import AdminInspections from './pages/admin/AdminInspections';
 import AdminAgreements from './pages/admin/AdminAgreements';
-import AdminMaintenance from './pages/admin/AdminMaintenance';
-import AdminPricing from './pages/admin/AdminPricing';
 import ScrollToTop from './components/common/ScrollToTop';
 import "./App.css";
 
@@ -90,14 +87,6 @@ function App() {
           }
         />
         <Route
-          path="/admin/locations"
-          element={
-            <AdminRoute>
-              <AdminLocations />
-            </AdminRoute>
-          }
-        />
-        <Route
           path="/admin/inspections"
           element={
             <AdminRoute>
@@ -110,22 +99,6 @@ function App() {
           element={
             <AdminRoute>
               <AdminAgreements />
-            </AdminRoute>
-          }
-        />
-        <Route
-          path="/admin/maintenance"
-          element={
-            <AdminRoute>
-              <AdminMaintenance />
-            </AdminRoute>
-          }
-        />
-        <Route
-          path="/admin/pricing"
-          element={
-            <AdminRoute>
-              <AdminPricing />
             </AdminRoute>
           }
         />

@@ -1,5 +1,4 @@
 const db = require('../config/db');
-const { calculateDocumentStatus } = require('../utils/documentStatusHelper');
 const {
     evaluateVehicleAvailability,
     batchEvaluateVehicleAvailability
@@ -103,13 +102,10 @@ function formatVehicleAdminRow(row) {
             variant: isOp ? 'success' : 'danger',
             className: isOp ? 'is-available' : 'is-unavailable'
         },
-        compliance: row.compliance,
         image_url: row.image_url,
         created_at: row.created_at,
         category: row.category,
-        total_bookings: Number(row.total_bookings) || 0,
-        total_documents: Number(row.total_documents) || 0,
-        expired_documents: Number(row.expired_documents) || 0
+        total_bookings: Number(row.total_bookings) || 0
     };
 }
 
@@ -171,9 +167,7 @@ const getAllVehicles = async (req, res) => {
                 v.image_url,
                 v.created_at,
                 c.name AS category,
-                (SELECT COUNT(*) FROM bookings b WHERE b.vehicle_id = v.vehicle_id) AS total_bookings,
-                (SELECT COUNT(*) FROM vehicle_documents vd WHERE vd.vehicle_id = v.vehicle_id) AS total_documents,
-                (SELECT COUNT(*) FROM vehicle_documents vd WHERE vd.vehicle_id = v.vehicle_id AND (vd.expiry_date < CURRENT_DATE OR vd.verification_status IN ('expired', 'rejected'))) AS expired_documents
+                (SELECT COUNT(*) FROM bookings b WHERE b.vehicle_id = v.vehicle_id) AS total_bookings
             FROM vehicles v
             JOIN categories c ON v.category_id = c.category_id
             ${whereSql}
@@ -189,10 +183,6 @@ const getAllVehicles = async (req, res) => {
             const sLower = status.toLowerCase();
             if (sLower === 'available') {
                 filtered = evaluatedRows.filter(v => v.availability_status === 'available');
-            } else if (sLower === 'compliance_required') {
-                filtered = evaluatedRows.filter(v => v.availability_status === 'compliance_required');
-            } else if (sLower === 'under_maintenance' || sLower === 'maintenance') {
-                filtered = evaluatedRows.filter(v => v.availability_status === 'under_maintenance');
             } else if (sLower === 'unavailable') {
                 filtered = evaluatedRows.filter(v => v.availability_status === 'unavailable');
             }
@@ -234,23 +224,8 @@ const getVehicleByIdAdmin = async (req, res) => {
 
         const vehicle = rows[0];
 
-        // Fetch documents
-        const [docs] = await db.query(
-            'SELECT * FROM vehicle_documents WHERE vehicle_id = ? ORDER BY expiry_date ASC',
-            [id]
-        );
-
-        const documents = docs.map(d => {
-            const { status, daysRemaining } = calculateDocumentStatus(d.expiry_date, d.verification_status);
-            return {
-                ...d,
-                calculated_status: status,
-                days_remaining: daysRemaining
-            };
-        });
-
         // Evaluate availability using central helper
-        const availability = await evaluateVehicleAvailability(vehicle, { documents: docs });
+        const availability = await evaluateVehicleAvailability(vehicle);
 
         return res.status(200).json({
             ...formatVehicleAdminRow({
@@ -261,10 +236,8 @@ const getVehicleByIdAdmin = async (req, res) => {
                 availability_code: availability.statusCode,
                 availability_reason: availability.displayReason,
                 customer_message: availability.customerMessage,
-                availability_badge: availability.badge,
-                compliance: availability.compliance
+                availability_badge: availability.badge
             }),
-            documents,
             availability
         });
     } catch (error) {

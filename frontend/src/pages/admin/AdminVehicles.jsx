@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-    FileCheck,
     Search,
     Filter,
     Plus,
@@ -19,7 +18,6 @@ import {
 } from 'lucide-react';
 import axiosInstance from '../../api/axiosInstance';
 import Loader from '../../components/common/Loader';
-import VehicleDocumentsModal from '../../components/admin/VehicleDocumentsModal';
 import './AdminVehicles.css';
 
 const EMPTY_FORM = {
@@ -84,9 +82,6 @@ function AdminVehicles() {
     const [successNotice, setSuccessNotice] = useState('');
     const [changingStatusId, setChangingStatusId] = useState(null);
     const isSubmittingRef = useRef(false);
-
-    // Document Management Modal state
-    const [documentModalVehicle, setDocumentModalVehicle] = useState(null);
 
     const fetchVehicles = useCallback(async () => {
         setLoading(true);
@@ -158,8 +153,6 @@ function AdminVehicles() {
                 availabilityFilter === 'all' ||
                 vehicle.availability_status === availabilityFilter ||
                 (availabilityFilter === 'available' && (vehicle.booking_eligible || vehicle.availability_status === 'available')) ||
-                (availabilityFilter === 'compliance_required' && vehicle.availability_status === 'compliance_required') ||
-                (availabilityFilter === 'under_maintenance' && vehicle.availability_status === 'under_maintenance') ||
                 (availabilityFilter === 'unavailable' && (vehicle.availability_status === 'unavailable' || (!available && !vehicle.operational_is_available)));
 
             return matchesSearch && matchesCategory && matchesFuel && matchesAvailability;
@@ -364,7 +357,7 @@ function AdminVehicles() {
                         <Shield size={14} /> FLEET ADMINISTRATION
                     </span>
                     <h1>Vehicle Management & Fleet Registration</h1>
-                    <p>Manage fleet specifications, registration compliance, technical identifiers, and documents.</p>
+                    <p>Manage fleet specifications, registration details, and technical identifiers.</p>
                 </div>
 
                 <div className="admin-header-actions-group">
@@ -460,8 +453,6 @@ function AdminVehicles() {
                     >
                         <option value="all">All Statuses</option>
                         <option value="available">Available</option>
-                        <option value="compliance_required">Compliance Required</option>
-                        <option value="under_maintenance">Under Maintenance</option>
                         <option value="unavailable">Unavailable</option>
                     </select>
                 </div>
@@ -495,7 +486,6 @@ function AdminVehicles() {
                                 <th>Registration</th>
                                 <th>Specs</th>
                                 <th>Rental Price</th>
-                                <th>Documents</th>
                                 <th>Status</th>
                                 <th>Actions</th>
                             </tr>
@@ -507,9 +497,6 @@ function AdminVehicles() {
                                     vehicle.is_available === true ||
                                     vehicle.is_available === 1 ||
                                     vehicle.is_available === '1';
-
-                                const hasExpiredDocs = Number(vehicle.expired_documents) > 0;
-                                const docCount = Number(vehicle.total_documents) || 0;
 
                                 return (
                                     <tr key={vehicle.vehicle_id}>
@@ -568,26 +555,11 @@ function AdminVehicles() {
                                         </td>
 
                                         <td>
-                                            <div className="doc-compliance-cell">
-                                                <button
-                                                    type="button"
-                                                    className={`doc-pill-btn ${hasExpiredDocs ? 'has-expired' : docCount > 0 ? 'is-valid' : 'is-empty'}`}
-                                                    onClick={() => setDocumentModalVehicle(vehicle)}
-                                                    title="Manage vehicle documents & certificates"
-                                                >
-                                                    <FileCheck size={13} />
-                                                    <span>{docCount} Docs</span>
-                                                    {hasExpiredDocs && <span className="doc-warn-dot" title="Has Expired Documents" />}
-                                                </button>
-                                            </div>
-                                        </td>
-
-                                        <td>
                                             <div className="admin-status-cell">
                                                 <span
-                                                    className={`admin-vehicle-status status-${vehicle.availability_status || (available ? 'available' : 'unavailable')} is-${vehicle.availability_status === 'compliance_required' ? 'compliance' : vehicle.availability_status === 'under_maintenance' ? 'maintenance' : vehicle.availability_status === 'available' ? 'available' : available ? 'available' : 'unavailable'}`}
+                                                    className={`admin-vehicle-status status-${vehicle.availability_status || (available ? 'available' : 'unavailable')} is-${vehicle.availability_status === 'available' || available ? 'available' : 'unavailable'}`}
                                                 >
-                                                    {vehicle.availability_badge?.text || (vehicle.availability_status === 'compliance_required' ? 'Compliance Required' : vehicle.availability_status === 'under_maintenance' ? 'Under Maintenance' : vehicle.availability_status === 'available' ? 'Available' : available ? 'Available' : 'Unavailable')}
+                                                    {vehicle.availability_badge?.text || (vehicle.availability_status === 'available' || available ? 'Available' : 'Unavailable')}
                                                 </span>
                                                 {vehicle.availability_reason && (
                                                     <span className="admin-status-reason" title={vehicle.availability_reason}>
@@ -599,16 +571,6 @@ function AdminVehicles() {
 
                                         <td>
                                             <div className="admin-vehicle-actions">
-                                                <button
-                                                    type="button"
-                                                    className="admin-vehicle-doc-btn"
-                                                    onClick={() => setDocumentModalVehicle(vehicle)}
-                                                    title="View & Upload Documents"
-                                                >
-                                                    <FileCheck size={14} />
-                                                    Docs
-                                                </button>
-
                                                 <button
                                                     type="button"
                                                     className="admin-vehicle-edit-btn"
@@ -641,7 +603,7 @@ function AdminVehicles() {
 
                             {!loading && filteredVehicles.length === 0 && (
                                 <tr>
-                                    <td colSpan="8" className="admin-vehicles-empty">
+                                    <td colSpan="7" className="admin-vehicles-empty">
                                         {vehicles.length === 0
                                             ? 'No vehicles found in fleet catalog. Click "+ Add New Vehicle" to begin.'
                                             : 'No vehicles match your active search and filter combination.'}
@@ -652,15 +614,6 @@ function AdminVehicles() {
                     </table>
                 </div>
             </section>
-
-            {/* Document Management Modal */}
-            {documentModalVehicle && (
-                <VehicleDocumentsModal
-                    vehicle={documentModalVehicle}
-                    onClose={() => setDocumentModalVehicle(null)}
-                    onDocumentsUpdated={fetchVehicles}
-                />
-            )}
 
             {/* Comprehensive Add / Edit Vehicle Modal */}
             {showForm && (

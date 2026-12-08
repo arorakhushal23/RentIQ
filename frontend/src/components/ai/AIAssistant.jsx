@@ -38,7 +38,7 @@ const DEFAULT_SUGGESTED_QUESTIONS = [
 const INITIAL_WELCOME_MESSAGE = {
     id: 'welcome-msg',
     role: 'assistant',
-    content: `Hello! 👋 I am your **RentIQ AI Assistant**.\n\nI can help you:\n• Find and recommend the best vehicles from our verified fleet\n• Calculate authoritative rental pricing and explain discounts\n• Guide you through driving licence verification and booking\n\nHow can I help you today? You can choose one of the suggestions below or ask any question!`,
+    content: `Hello! 👋 I am your **RentIQ AI Assistant**.\n\nI can help you:\n• Find and recommend the best vehicles from our verified fleet\n• Calculate transparent hourly & daily rental estimates\n• Guide you through driving licence verification and booking\n\nHow can I help you today? You can choose one of the suggestions below or ask any question!`,
     recommendations: [],
     pricingEstimate: null,
     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -402,7 +402,7 @@ function AIAssistant() {
                             </button>
                         </form>
                         <div className="ai-footer-note">
-                            Recommendations are grounded in RentIQ's live database & pricing engine.
+                            Recommendations are grounded in RentIQ&apos;s live vehicle &amp; availability database.
                         </div>
                     </div>
                 </div>

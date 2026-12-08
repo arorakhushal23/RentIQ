@@ -4,7 +4,6 @@ import axiosInstance from '../../api/axiosInstance';
 import { useAuth } from '../../context/AuthContext';
 import { DateTimeField, FormError } from '../common/form';
 import BookingConfirmation from './BookingConfirmation';
-import LocationPickerMap from '../map/LocationPickerMap';
 import {
     formatLocalDate,
     formatLocalTime,
@@ -17,10 +16,9 @@ import './BookingForm.css';
 
 const STEPS = [
     { number: 1, title: 'Vehicle', subtitle: 'Confirm Selection' },
-    { number: 2, title: 'Location', subtitle: 'Pickup & Drop' },
-    { number: 3, title: 'Schedule', subtitle: 'Dates & Times' },
-    { number: 4, title: 'Review', subtitle: 'Price Breakdown' },
-    { number: 5, title: 'Confirm', subtitle: 'Reserve Vehicle' }
+    { number: 2, title: 'Schedule', subtitle: 'Dates & Times' },
+    { number: 3, title: 'Review', subtitle: 'Price Summary' },
+    { number: 4, title: 'Confirm', subtitle: 'Reserve Vehicle' }
 ];
 
 function BookingForm({
@@ -32,7 +30,7 @@ function BookingForm({
     const { user, isLoggedIn } = useAuth();
     const location = useLocation();
 
-    // Step state: 1, 2, 3, 4, 5
+    // Step state: 1, 2, 3, 4
     const [currentStep, setCurrentStep] = useState(1);
 
     // Initial date & times
@@ -49,38 +47,18 @@ function BookingForm({
         return formatLocalTime(returnT);
     }, [now]);
 
-    // Step 2 Form Data: Location & Delivery
-    const [pickupAddress, setPickupAddress] = useState('RentIQ Central Hub, Sector 17, Chandigarh');
-    const [pickupCoords, setPickupCoords] = useState({ lat: 30.7398, lng: 76.7827 });
-    const [dropAddress, setDropAddress] = useState('RentIQ Central Hub, Sector 17, Chandigarh');
-    const [dropCoords, setDropCoords] = useState({ lat: 30.7398, lng: 76.7827 });
-    const [sameAsPickup, setSameAsPickup] = useState(true);
-
-    const [routeInfo, setRouteInfo] = useState({
-        route_distance_km: 0,
-        estimated_travel_time: '0 mins',
-        delivery_charge: 0,
-        is_free_delivery: true
-    });
-
-    // Step 3 Form Data: Dates & Times
+    // Step 2 Form Data: Dates & Times
     const [pickupDate, setPickupDate] = useState(todayStr);
     const [returnDate, setReturnDate] = useState(todayStr);
     const [pickupTime, setPickupTime] = useState(initialPickupTime);
     const [returnTime, setReturnTime] = useState(initialReturnTime);
 
-    // Step 5 Form Data: Terms check
+    // Step 4 Form Data: Terms check
     const [agreeToTerms, setAgreeToTerms] = useState(true);
 
     // Driving licence status
     const [licenseStatus, setLicenseStatus] = useState(null);
     const [licenceRedirect, setLicenceRedirect] = useState(null);
-
-    // Phase 3: Add-on accessories & Smart Pricing Breakdown
-    const [availableAddons, setAvailableAddons] = useState([]);
-    const [selectedAddonIds, setSelectedAddonIds] = useState([]);
-    const [smartPricing, setSmartPricing] = useState(null);
-    const [pricingLoading, setPricingLoading] = useState(false);
 
     // Errors & state
     const [error, setError] = useState('');
@@ -97,19 +75,6 @@ function BookingForm({
     });
 
     const isSubmittingRef = useRef(false);
-
-    // Fetch active add-ons from pricing config
-    useEffect(() => {
-        let isMounted = true;
-        axiosInstance.get('/pricing/config')
-            .then(res => {
-                if (isMounted && res.data?.availableAddons) {
-                    setAvailableAddons(res.data.availableAddons);
-                }
-            })
-            .catch(() => {});
-        return () => { isMounted = false; };
-    }, []);
 
     // Fetch user licence verification status on mount
     useEffect(() => {
@@ -131,30 +96,6 @@ function BookingForm({
 
         return () => { isMounted = false; };
     }, [isLoggedIn]);
-
-    // Recalculate route and delivery fee when coordinates change
-    useEffect(() => {
-        if (!pickupCoords?.lat || !pickupCoords?.lng) return;
-
-        let isMounted = true;
-        const targetDropLat = sameAsPickup ? pickupCoords.lat : dropCoords?.lat;
-        const targetDropLng = sameAsPickup ? pickupCoords.lng : dropCoords?.lng;
-
-        axiosInstance.post('/locations/calculate-route', {
-            pickupLat: pickupCoords.lat,
-            pickupLng: pickupCoords.lng,
-            dropLat: targetDropLat,
-            dropLng: targetDropLng
-        }).then(res => {
-            if (isMounted && res.data) {
-                setRouteInfo(res.data);
-            }
-        }).catch(() => {
-            // keep graceful default
-        });
-
-        return () => { isMounted = false; };
-    }, [pickupCoords, dropCoords, sameAsPickup]);
 
     // Formatted ISO-style strings for duration calculation and backend payload
     const pickupDatetime = pickupDate && pickupTime ? `${pickupDate}T${pickupTime}` : '';
@@ -226,45 +167,11 @@ function BookingForm({
 
     const isDurationValid = durationInfo.totalMinutes > 0;
 
-    // Live Smart Pricing Calculation
-    useEffect(() => {
-        if (!vehicleId || !pickupDatetime || !returnDatetime) return;
-        const pDate = new Date(pickupDatetime);
-        const rDate = new Date(returnDatetime);
-        if (isNaN(pDate.getTime()) || isNaN(rDate.getTime()) || rDate <= pDate) return;
-
-        let isMounted = true;
-        setPricingLoading(true);
-
-        axiosInstance.post('/pricing/calculate', {
-            vehicleId,
-            pickupDatetime,
-            returnDatetime,
-            selectedAddons: selectedAddonIds,
-            deliveryDistanceKm: routeInfo?.route_distance_km || 0
-        }).then(res => {
-            if (isMounted && res.data) {
-                setSmartPricing(res.data);
-            }
-        }).catch(() => {
-            // Keep graceful fallback to standard calculation
-        }).finally(() => {
-            if (isMounted) setPricingLoading(false);
-        });
-
-        return () => { isMounted = false; };
-    }, [vehicleId, pickupDatetime, returnDatetime, selectedAddonIds, routeInfo?.route_distance_km]);
-
-    // Price calculations: Smart authoritative price with fallback
-    const baseRentalPrice = useMemo(() => {
+    // Standard transparent rental price calculation
+    const finalTotalPrice = useMemo(() => {
         if (!isDurationValid) return 0;
         return calculateRentalPrice(pricePerDay, durationInfo.durationHours);
     }, [isDurationValid, pricePerDay, durationInfo.durationHours]);
-
-    const deliveryFee = Number(routeInfo?.delivery_charge || 0);
-    const finalTotalPrice = smartPricing?.finalTotal !== undefined
-        ? smartPricing.finalTotal
-        : Number((baseRentalPrice + deliveryFee).toFixed(2));
 
     const hourlyRate = (Number(pricePerDay) / 24).toFixed(2).replace(/\.00$/, '');
 
@@ -293,7 +200,7 @@ function BookingForm({
         clearErrors();
     };
 
-    // Validation for Step 3: Schedule
+    // Validation for Step 2: Schedule
     const validateSchedule = () => {
         const errors = {};
 
@@ -345,20 +252,14 @@ function BookingForm({
             }
             setCurrentStep(2);
         } else if (currentStep === 2) {
-            if (!pickupAddress) {
-                setError('Please select or enter a valid pickup address.');
-                return;
-            }
+            if (!validateSchedule()) return;
             setCurrentStep(3);
         } else if (currentStep === 3) {
-            if (!validateSchedule()) return;
-            setCurrentStep(4);
-        } else if (currentStep === 4) {
             if (!isDurationValid) {
                 setError('Please adjust your dates and times to ensure a valid rental duration.');
                 return;
             }
-            setCurrentStep(5);
+            setCurrentStep(4);
         }
     };
 
@@ -378,11 +279,9 @@ function BookingForm({
         } else if (targetStep === 2 && currentStep === 1) {
             handleNextStep();
         } else if (targetStep === 3 && currentStep === 2) {
-            setCurrentStep(3);
-        } else if (targetStep === 4 && (currentStep === 2 || currentStep === 3)) {
+            if (validateSchedule()) setCurrentStep(3);
+        } else if (targetStep === 4 && currentStep < 4) {
             if (validateSchedule()) setCurrentStep(4);
-        } else if (targetStep === 5 && currentStep < 5) {
-            if (validateSchedule()) setCurrentStep(5);
         }
     };
 
@@ -414,7 +313,7 @@ function BookingForm({
         }
 
         if (!validateSchedule()) {
-            setCurrentStep(3);
+            setCurrentStep(2);
             return;
         }
 
@@ -428,23 +327,12 @@ function BookingForm({
         setError('');
 
         try {
-            const finalDropAddr = sameAsPickup ? pickupAddress : dropAddress;
-            const finalDropLat = sameAsPickup ? pickupCoords?.lat : dropCoords?.lat;
-            const finalDropLng = sameAsPickup ? pickupCoords?.lng : dropCoords?.lng;
-
             const response = await axiosInstance.post('/bookings', {
                 vehicleId,
                 pickupDatetime,
                 returnDatetime,
                 startDate: pickupDatetime,
-                endDate: returnDatetime,
-                selectedAddons: selectedAddonIds,
-                pickupAddress,
-                pickupLatitude: pickupCoords?.lat,
-                pickupLongitude: pickupCoords?.lng,
-                dropAddress: finalDropAddr,
-                dropLatitude: finalDropLat,
-                dropLongitude: finalDropLng
+                endDate: returnDatetime
             });
 
             if (response.data && response.data.booking) {
@@ -499,7 +387,7 @@ function BookingForm({
             <header className="booking-header-area">
                 <h2 id="booking-heading">Book This Vehicle</h2>
                 <p className="booking-form-subtitle">
-                    Configure your pickup & drop locations, schedule, review transparent pricing, and reserve.
+                    Choose your rental schedule, review transparent pricing, and reserve in seconds.
                 </p>
             </header>
 
@@ -577,7 +465,7 @@ function BookingForm({
                 {currentStep === 1 && (
                     <div className="booking-step-panel" role="region" aria-label="Step 1: Vehicle Confirmation">
                         <div className="panel-header">
-                            <span className="panel-badge">Step 1 of 5</span>
+                            <span className="panel-badge">Step 1 of 4</span>
                             <h3 className="panel-title">Confirm Vehicle Selection</h3>
                         </div>
 
@@ -607,7 +495,7 @@ function BookingForm({
                         </div>
 
                         {!isEffectiveAvailable && (
-                            <FormError message={availabilityStatus.reason || "This vehicle is currently unavailable. Please browse other vehicles in our fleet."} />
+                            <FormError message={availabilityStatus.reason || 'This vehicle is currently unavailable. Please browse other vehicles in our fleet.'} />
                         )}
 
                         <div className="step-actions right-align">
@@ -617,71 +505,17 @@ function BookingForm({
                                 onClick={handleNextStep}
                                 disabled={!isEffectiveAvailable}
                             >
-                                Next: Choose Locations & Map →
-                            </button>
-                        </div>
-                    </div>
-                )}
-
-                {/* STEP 2: INTERACTIVE PICKUP & DROP LOCATION WITH MAPS */}
-                {currentStep === 2 && (
-                    <div className="booking-step-panel" role="region" aria-label="Step 2: Pickup and Drop Location">
-                        <div className="panel-header">
-                            <span className="panel-badge">Step 2 of 5</span>
-                            <h3 className="panel-title">Select Pickup & Drop Location</h3>
-                        </div>
-
-                        <LocationPickerMap
-                            pickupAddress={pickupAddress}
-                            pickupCoords={pickupCoords}
-                            dropAddress={dropAddress}
-                            dropCoords={dropCoords}
-                            onPickupChange={({ address, lat, lng }) => {
-                                setPickupAddress(address);
-                                setPickupCoords({ lat, lng });
-                            }}
-                            onDropChange={({ address, lat, lng }) => {
-                                setDropAddress(address);
-                                setDropCoords({ lat, lng });
-                            }}
-                            sameAsPickup={sameAsPickup}
-                            onSameAsPickupToggle={() => {
-                                setSameAsPickup(prev => !prev);
-                                if (!sameAsPickup) {
-                                    setDropAddress(pickupAddress);
-                                    setDropCoords(pickupCoords);
-                                }
-                            }}
-                            routeInfo={routeInfo}
-                        />
-
-                        {error && <FormError message={error} />}
-
-                        <div className="step-actions split-align">
-                            <button
-                                type="button"
-                                className="step-btn back-btn"
-                                onClick={handlePrevStep}
-                            >
-                                ← Back: Vehicle
-                            </button>
-
-                            <button
-                                type="button"
-                                className="step-btn next-btn"
-                                onClick={handleNextStep}
-                            >
                                 Next: Select Schedule →
                             </button>
                         </div>
                     </div>
                 )}
 
-                {/* STEP 3: DATES AND TIMES SELECTION */}
-                {currentStep === 3 && (
-                    <div className="booking-step-panel" role="region" aria-label="Step 3: Dates and Times">
+                {/* STEP 2: DATES AND TIMES SELECTION */}
+                {currentStep === 2 && (
+                    <div className="booking-step-panel" role="region" aria-label="Step 2: Dates and Times">
                         <div className="panel-header">
-                            <span className="panel-badge">Step 3 of 5</span>
+                            <span className="panel-badge">Step 2 of 4</span>
                             <h3 className="panel-title">Select Pickup & Return Schedule</h3>
                         </div>
 
@@ -745,37 +579,6 @@ function BookingForm({
                             </div>
                         )}
 
-                        {/* Optional Add-on Accessories */}
-                        {availableAddons.length > 0 && (
-                            <div className="addons-selection-block">
-                                <h4 className="addons-title">Enhance Your Journey (Optional Add-ons)</h4>
-                                <div className="addons-options-grid">
-                                    {availableAddons.map(addon => {
-                                        const isSelected = selectedAddonIds.includes(addon.id);
-                                        return (
-                                            <label key={addon.id} className={`addon-option-pill ${isSelected ? 'selected' : ''}`}>
-                                                <input
-                                                    type="checkbox"
-                                                    checked={isSelected}
-                                                    onChange={() => {
-                                                        if (isSelected) {
-                                                            setSelectedAddonIds(selectedAddonIds.filter(id => id !== addon.id));
-                                                        } else {
-                                                            setSelectedAddonIds([...selectedAddonIds, addon.id]);
-                                                        }
-                                                    }}
-                                                />
-                                                <div className="addon-option-info">
-                                                    <span className="addon-opt-name">{addon.charge_name}</span>
-                                                    <span className="addon-opt-price">+₹{addon.rate} / {addon.unit.replace('_', ' ')}</span>
-                                                </div>
-                                            </label>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        )}
-
                         {error && <FormError message={error} />}
 
                         <div className="step-actions split-align">
@@ -784,7 +587,7 @@ function BookingForm({
                                 className="step-btn back-btn"
                                 onClick={handlePrevStep}
                             >
-                                ← Back: Location
+                                ← Back: Vehicle
                             </button>
 
                             <button
@@ -798,12 +601,12 @@ function BookingForm({
                     </div>
                 )}
 
-                {/* STEP 4: REVIEW & PRICE BREAKDOWN */}
-                {currentStep === 4 && (
-                    <div className="booking-step-panel" role="region" aria-label="Step 4: Review and Price Breakdown">
+                {/* STEP 3: REVIEW & PRICE BREAKDOWN */}
+                {currentStep === 3 && (
+                    <div className="booking-step-panel" role="region" aria-label="Step 3: Review and Price Summary">
                         <div className="panel-header">
-                            <span className="panel-badge">Step 4 of 5</span>
-                            <h3 className="panel-title">Review Booking & Price Breakdown</h3>
+                            <span className="panel-badge">Step 3 of 4</span>
+                            <h3 className="panel-title">Review Booking & Price Summary</h3>
                         </div>
 
                         <div className="price-breakdown-card">
@@ -813,7 +616,7 @@ function BookingForm({
                                     <h4>{vehicleName}</h4>
                                 </div>
                                 <span className="breakdown-rate">
-                                    ₹{pricePerDay}/day <small>(₹{hourlyRate}/hr)</small>
+                                    ₹{Number(pricePerDay).toLocaleString('en-IN')}/day <small>(₹{hourlyRate}/hr)</small>
                                 </span>
                             </div>
 
@@ -821,16 +624,10 @@ function BookingForm({
                                 <div className="schedule-block">
                                     <span className="block-label">Pickup Schedule</span>
                                     <strong className="block-val">{formatDisplayDateTime(pickupDatetime)}</strong>
-                                    <small style={{ display: 'block', color: 'var(--text-secondary, #64748b)', marginTop: '4px' }}>
-                                        📍 {pickupAddress}
-                                    </small>
                                 </div>
                                 <div className="schedule-block">
                                     <span className="block-label">Return Schedule</span>
                                     <strong className="block-val">{formatDisplayDateTime(returnDatetime)}</strong>
-                                    <small style={{ display: 'block', color: 'var(--text-secondary, #64748b)', marginTop: '4px' }}>
-                                        🏁 {sameAsPickup ? pickupAddress : dropAddress}
-                                    </small>
                                 </div>
                             </div>
 
@@ -842,53 +639,9 @@ function BookingForm({
                                     <strong>{durationInfo.display} ({durationInfo.durationHours} hrs)</strong>
                                 </div>
                                 <div className="line-item">
-                                    <span>Base Rental ({smartPricing ? smartPricing.rentalDays : Math.max(1, Math.ceil(durationInfo.durationHours / 24))} day{smartPricing?.rentalDays > 1 ? 's' : ''})</span>
-                                    <span>₹{Number(smartPricing ? smartPricing.baseRentalPrice : baseRentalPrice).toLocaleString('en-IN')}</span>
+                                    <span>Vehicle Rental ({durationInfo.durationHours} hrs × ₹{hourlyRate}/hr)</span>
+                                    <span>₹{Number(finalTotalPrice).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                                 </div>
-
-                                {smartPricing?.weekendAdjustment > 0 && (
-                                    <div className="line-item" style={{ color: '#ea580c' }}>
-                                        <span>Weekend Peak Surcharge ({smartPricing.weekendDaysCount} weekend day{smartPricing.weekendDaysCount > 1 ? 's' : ''})</span>
-                                        <strong>+₹{smartPricing.weekendAdjustment.toFixed(2)}</strong>
-                                    </div>
-                                )}
-
-                                {smartPricing?.seasonalAdjustment > 0 && (
-                                    <div className="line-item" style={{ color: '#ea580c' }}>
-                                        <span>Seasonal Peak ({smartPricing.seasonName || 'Holiday Calendar'})</span>
-                                        <strong>+₹{smartPricing.seasonalAdjustment.toFixed(2)}</strong>
-                                    </div>
-                                )}
-
-                                {smartPricing?.durationDiscount > 0 && (
-                                    <div className="line-item" style={{ color: '#059669' }}>
-                                        <span>Duration Discount ({smartPricing.discountRuleName})</span>
-                                        <strong>-₹{smartPricing.durationDiscount.toFixed(2)}</strong>
-                                    </div>
-                                )}
-
-                                <div className="line-item">
-                                    <span>Transit / Delivery Fee ({routeInfo.route_distance_km} km)</span>
-                                    <span>
-                                        {deliveryFee === 0 ? (
-                                            <strong style={{ color: '#10b981' }}>FREE (Within Free Radius)</strong>
-                                        ) : (
-                                            `₹${Number(deliveryFee).toLocaleString('en-IN')}`
-                                        )}
-                                    </span>
-                                </div>
-
-                                {smartPricing?.appliedAddons?.length > 0 && (
-                                    <>
-                                        {smartPricing.appliedAddons.map(a => (
-                                            <div key={a.addonId} className="line-item" style={{ color: '#2563eb' }}>
-                                                <span>Add-on: {a.name} ({a.units} {a.unit.replace('_', ' ')})</span>
-                                                <strong>+₹{a.totalCost.toFixed(2)}</strong>
-                                            </div>
-                                        ))}
-                                    </>
-                                )}
-
                                 <div className="line-item green-text">
                                     <span>Standard Damage Waiver & Insurance</span>
                                     <span>Included (₹0)</span>
@@ -898,7 +651,7 @@ function BookingForm({
                                     <span>Included (₹0)</span>
                                 </div>
                                 <div className="line-item">
-                                    <span>Applicable GST & Platform Tolls</span>
+                                    <span>Applicable GST & Platform Fees</span>
                                     <span>Included</span>
                                 </div>
                             </div>
@@ -935,11 +688,11 @@ function BookingForm({
                     </div>
                 )}
 
-                {/* STEP 5: CONFIRMATION & SUBMIT */}
-                {currentStep === 5 && (
-                    <div className="booking-step-panel" role="region" aria-label="Step 5: Final Confirmation">
+                {/* STEP 4: CONFIRMATION & SUBMIT */}
+                {currentStep === 4 && (
+                    <div className="booking-step-panel" role="region" aria-label="Step 4: Final Confirmation">
                         <div className="panel-header">
-                            <span className="panel-badge">Step 5 of 5</span>
+                            <span className="panel-badge">Step 4 of 4</span>
                             <h3 className="panel-title">Finalize Reservation</h3>
                         </div>
 
@@ -950,15 +703,11 @@ function BookingForm({
                             </div>
                             <div className="final-summary-row">
                                 <span className="f-label">Pickup:</span>
-                                <span className="f-val">{formatDisplayDateTime(pickupDatetime)} ({pickupAddress})</span>
+                                <span className="f-val">{formatDisplayDateTime(pickupDatetime)}</span>
                             </div>
                             <div className="final-summary-row">
                                 <span className="f-label">Return:</span>
-                                <span className="f-val">{formatDisplayDateTime(returnDatetime)} ({sameAsPickup ? pickupAddress : dropAddress})</span>
-                            </div>
-                            <div className="final-summary-row">
-                                <span className="f-label">Route:</span>
-                                <span className="f-val">{routeInfo.route_distance_km} km ({routeInfo.estimated_travel_time})</span>
+                                <span className="f-val">{formatDisplayDateTime(returnDatetime)}</span>
                             </div>
                             <div className="final-summary-row">
                                 <span className="f-label">Duration:</span>
@@ -1019,7 +768,7 @@ function BookingForm({
                                     <h4>Vehicle Unavailable for Reservation</h4>
                                 </div>
                                 <p className="unavailable-message">
-                                    {availabilityStatus.reason || error || 'This vehicle is temporarily unavailable due to routine compliance maintenance. Please choose another vehicle.'}
+                                    {availabilityStatus.reason || error || 'This vehicle is currently unavailable. Please choose another vehicle.'}
                                 </p>
                                 <div className="unavailable-actions">
                                     <Link to="/vehicles" className="back-to-fleet-btn">

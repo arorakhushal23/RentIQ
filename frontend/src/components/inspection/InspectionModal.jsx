@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
     X, Camera, CheckCircle, AlertTriangle, Gauge, Fuel, Shield,
-    Car, ArrowRight, Eye, Upload, FileCheck
+    Car, ArrowRight, Eye, Upload, FileCheck, RefreshCw, ImageOff,
+    Maximize2, ChevronLeft, ChevronRight, Download
 } from 'lucide-react';
 import axiosInstance from '../../api/axiosInstance';
+import { resolveBackendUrl, toAxiosRequestPath } from '../../utils/apiUrl';
+import { useToast } from '../../context/ToastContext';
 import Loader from '../common/Loader';
 import './InspectionModal.css';
 
@@ -19,12 +22,103 @@ const PHOTO_CATEGORIES = [
     { value: 'other', label: 'Other' }
 ];
 
-const getPhotoUrl = (photoId) => {
-    const token = localStorage.getItem('token');
-    return `/api/inspections/photo/${photoId}${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+const PHOTO_CATEGORY_LABELS = PHOTO_CATEGORIES.reduce((acc, item) => {
+    acc[item.value] = item.label;
+    return acc;
+}, {});
+
+const getPhotoApiPath = (photoOrId) => {
+    if (photoOrId && typeof photoOrId === 'object') {
+        return photoOrId.photo_url || `/api/inspections/photo/${photoOrId.id}`;
+    }
+    return `/api/inspections/photo/${photoOrId}`;
 };
 
+export const getInspectionPhotoUrl = (photoOrId) => resolveBackendUrl(getPhotoApiPath(photoOrId));
+
+function InspectionPhotoGallery({
+    title,
+    photos,
+    photoStates,
+    onRetryPhoto,
+    onMarkPhotoError,
+    onSelectPhoto,
+    stageLabel
+}) {
+    if (!photos || photos.length === 0) return null;
+
+    return (
+        <div className="photos-gallery">
+            <h5>{title} ({photos.length})</h5>
+            <div className="photos-grid">
+                {photos.map((photo, index) => {
+                    const state = photoStates[photo.id] || { loading: true, url: '', error: null };
+                    const categoryLabel =
+                        PHOTO_CATEGORY_LABELS[photo.photo_category] || photo.photo_category || 'Photo';
+
+                    return (
+                        <div
+                            key={photo.id}
+                            className={`photo-thumb-card ${state.error ? 'has-error' : ''}`}
+                            onClick={() => {
+                                if (state.url && !state.error) {
+                                    onSelectPhoto({ photos, index, stageLabel });
+                                }
+                            }}
+                            role={state.url && !state.error ? 'button' : undefined}
+                            tabIndex={state.url && !state.error ? 0 : undefined}
+                            onKeyDown={(e) => {
+                                if (state.url && !state.error && (e.key === 'Enter' || e.key === ' ')) {
+                                    e.preventDefault();
+                                    onSelectPhoto({ photos, index, stageLabel });
+                                }
+                            }}
+                            title={state.url ? `Preview ${categoryLabel}` : categoryLabel}
+                        >
+                            {state.loading ? (
+                                <div className="photo-state-placeholder" aria-label={`Loading ${categoryLabel}`}>
+                                    <div className="photo-spinner" />
+                                    <span>Loading...</span>
+                                </div>
+                            ) : state.error || !state.url ? (
+                                <div className="photo-state-placeholder is-error">
+                                    <ImageOff size={18} />
+                                    <span>{state.error || 'Unavailable'}</span>
+                                    <button
+                                        type="button"
+                                        className="photo-retry-btn"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            onRetryPhoto(photo);
+                                        }}
+                                    >
+                                        <RefreshCw size={11} /> Retry
+                                    </button>
+                                </div>
+                            ) : (
+                                <>
+                                    <img
+                                        src={state.url}
+                                        alt={categoryLabel}
+                                        loading="lazy"
+                                        onError={() => onMarkPhotoError(photo.id)}
+                                    />
+                                    <span className="photo-zoom-hint" aria-hidden="true">
+                                        <Maximize2 size={12} />
+                                    </span>
+                                </>
+                            )}
+                            <span className="cat-tag">{photo.photo_category}</span>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
 function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpdated }) {
+    const { showToast } = useToast();
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -53,8 +147,94 @@ function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpda
     const [selectedPhotos, setSelectedPhotos] = useState([]);
     const [photoCategoryMap, setPhotoCategoryMap] = useState({});
 
-    // Lightbox / Photo preview
-    const [previewPhotoUrl, setPreviewPhotoUrl] = useState(null);
+    // Authenticated blob state + Lightbox preview
+    const [photoStates, setPhotoStates] = useState({});
+    const [lightboxState, setLightboxState] = useState(null);
+    const blobUrlsRef = useRef({});
+    const isMountedRef = useRef(true);
+
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+            Object.values(blobUrlsRef.current).forEach((url) => {
+                if (url && url.startsWith('blob:')) {
+                    URL.revokeObjectURL(url);
+                }
+            });
+            blobUrlsRef.current = {};
+        };
+    }, []);
+
+    const loadPhotoBlob = useCallback(async (photo) => {
+        if (!photo?.id) return;
+
+        setPhotoStates((prev) => ({
+            ...prev,
+            [photo.id]: { url: prev[photo.id]?.url || '', loading: true, error: null }
+        }));
+
+        try {
+            const requestPath = toAxiosRequestPath(getPhotoApiPath(photo));
+            const response = await axiosInstance.get(requestPath, {
+                responseType: 'blob'
+            });
+            const blob = response.data;
+            if (!blob || blob.size === 0 || (blob.type && !blob.type.startsWith('image/'))) {
+                throw new Error('Invalid image response');
+            }
+            const nextUrl = URL.createObjectURL(blob);
+            const prevUrl = blobUrlsRef.current[photo.id];
+            blobUrlsRef.current[photo.id] = nextUrl;
+
+            if (!isMountedRef.current) {
+                URL.revokeObjectURL(nextUrl);
+                return;
+            }
+
+            if (prevUrl && prevUrl !== nextUrl && prevUrl.startsWith('blob:')) {
+                URL.revokeObjectURL(prevUrl);
+            }
+
+            setPhotoStates((prev) => ({
+                ...prev,
+                [photo.id]: { url: nextUrl, loading: false, error: null }
+            }));
+        } catch (err) {
+            if (!isMountedRef.current) return;
+            const status = err?.response?.status;
+            let errorMessage = status === 404 ? 'File missing' : 'Failed to load';
+            if (err?.response?.data instanceof Blob && err.response.data.type?.includes('json')) {
+                try {
+                    const parsed = JSON.parse(await err.response.data.text());
+                    if (parsed?.message && !parsed.message.includes('Photograph file missing')) {
+                        errorMessage = parsed.message;
+                    }
+                } catch {
+                    // ignore malformed error payload
+                }
+            }
+            setPhotoStates((prev) => ({
+                ...prev,
+                [photo.id]: {
+                    url: '',
+                    loading: false,
+                    error: errorMessage
+                }
+            }));
+        }
+    }, []);
+
+    const markPhotoDecodeError = useCallback((photoId) => {
+        setPhotoStates((prev) => ({
+            ...prev,
+            [photoId]: {
+                ...(prev[photoId] || {}),
+                loading: false,
+                error: 'Invalid image'
+            }
+        }));
+    }, []);
 
     const fetchInspections = async () => {
         setLoading(true);
@@ -81,6 +261,36 @@ function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpda
         }
     }, [bookingId]);
 
+    useEffect(() => {
+        const pickupPhotos = data?.pickupInspection?.photos || [];
+        const returnPhotos = data?.returnInspection?.photos || [];
+        const allPhotos = [...pickupPhotos, ...returnPhotos];
+        allPhotos.forEach((photo) => {
+            loadPhotoBlob(photo);
+        });
+    }, [data, loadPhotoBlob]);
+
+    useEffect(() => {
+        if (!lightboxState) return undefined;
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                setLightboxState(null);
+            } else if (e.key === 'ArrowLeft' && lightboxState.photos.length > 1) {
+                setLightboxState((prev) => prev && {
+                    ...prev,
+                    index: (prev.index - 1 + prev.photos.length) % prev.photos.length
+                });
+            } else if (e.key === 'ArrowRight' && lightboxState.photos.length > 1) {
+                setLightboxState((prev) => prev && {
+                    ...prev,
+                    index: (prev.index + 1) % prev.photos.length
+                });
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [lightboxState]);
+
     // Handle Photo File Select
     const handleFileChange = (e) => {
         const files = Array.from(e.target.files);
@@ -96,7 +306,7 @@ function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpda
     const handleSubmitInspection = async (e) => {
         e.preventDefault();
         if (!odometer) {
-            alert('Please enter a valid odometer reading.');
+            showToast('Please enter a valid odometer reading.', 'warning');
             return;
         }
 
@@ -131,13 +341,20 @@ function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpda
                 headers: { 'Content-Type': 'multipart/form-data' }
             });
 
-            alert(`${formType === 'pickup' ? 'Pickup' : 'Return'} inspection recorded successfully!`);
+            showToast(
+                formType === 'pickup'
+                    ? 'Pickup inspection recorded successfully.'
+                    : 'Return inspection recorded successfully.',
+                'success'
+            );
             setSelectedPhotos([]);
             await fetchInspections();
             setActiveTab('view_report');
             if (onInspectionUpdated) onInspectionUpdated();
         } catch (err) {
-            setError(err.response?.data?.message || 'Failed to submit inspection.');
+            const msg = err.response?.data?.message || 'Failed to submit inspection.';
+            setError(msg);
+            showToast(msg, 'error');
         } finally {
             setActionLoading(false);
         }
@@ -148,11 +365,11 @@ function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpda
         setActionLoading(true);
         try {
             await axiosInstance.post(`/inspections/${inspId}/accept`);
-            alert('Vehicle condition accepted successfully!');
+            showToast('Vehicle condition accepted successfully.', 'success');
             await fetchInspections();
             if (onInspectionUpdated) onInspectionUpdated();
         } catch (err) {
-            alert(err.response?.data?.message || 'Failed to accept vehicle condition.');
+            showToast(err.response?.data?.message || 'Failed to accept vehicle condition.', 'error');
         } finally {
             setActionLoading(false);
         }
@@ -163,11 +380,11 @@ function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpda
         setActionLoading(true);
         try {
             await axiosInstance.post(`/admin/inspections/booking/${bookingId}/handover`);
-            alert('Vehicle handover complete! Booking is now Active.');
+            showToast('Vehicle handover complete! Booking is now Active.', 'success');
             await fetchInspections();
             if (onInspectionUpdated) onInspectionUpdated();
         } catch (err) {
-            alert(err.response?.data?.message || 'Failed to complete handover.');
+            showToast(err.response?.data?.message || 'Failed to complete handover.', 'error');
         } finally {
             setActionLoading(false);
         }
@@ -178,11 +395,11 @@ function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpda
         setActionLoading(true);
         try {
             await axiosInstance.post(`/admin/inspections/booking/${bookingId}/complete-rental`);
-            alert('Rental successfully completed and closed.');
+            showToast('Rental successfully completed and closed.', 'success');
             await fetchInspections();
             if (onInspectionUpdated) onInspectionUpdated();
         } catch (err) {
-            alert(err.response?.data?.message || 'Failed to complete rental.');
+            showToast(err.response?.data?.message || 'Failed to complete rental.', 'error');
         } finally {
             setActionLoading(false);
         }
@@ -468,23 +685,15 @@ function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpda
                                                         </div>
                                                     )}
 
-                                                    {pickup.photos && pickup.photos.length > 0 && (
-                                                        <div className="photos-gallery">
-                                                            <h5>Photographs ({pickup.photos.length})</h5>
-                                                            <div className="photos-grid">
-                                                                {pickup.photos.map(p => (
-                                                                    <div
-                                                                        key={p.id}
-                                                                        className="photo-thumb-card"
-                                                                        onClick={() => setPreviewPhotoUrl(getPhotoUrl(p.id))}
-                                                                    >
-                                                                        <img src={getPhotoUrl(p.id)} alt={p.photo_category} />
-                                                                        <span className="cat-tag">{p.photo_category}</span>
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        </div>
-                                                    )}
+                                                    <InspectionPhotoGallery
+                                                        title="Photographs"
+                                                        photos={pickup.photos}
+                                                        photoStates={photoStates}
+                                                        onRetryPhoto={loadPhotoBlob}
+                                                        onMarkPhotoError={markPhotoDecodeError}
+                                                        onSelectPhoto={setLightboxState}
+                                                        stageLabel="Pickup"
+                                                    />
                                                 </div>
                                             ) : (
                                                 <p className="no-stage-text">Before rental inspection has not been recorded yet.</p>
@@ -539,23 +748,15 @@ function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpda
                                                         </div>
                                                     )}
 
-                                                    {ret.photos && ret.photos.length > 0 && (
-                                                        <div className="photos-gallery">
-                                                            <h5>Return Photographs ({ret.photos.length})</h5>
-                                                            <div className="photos-grid">
-                                                                {ret.photos.map(p => (
-                                                                    <div
-                                                                        key={p.id}
-                                                                        className="photo-thumb-card"
-                                                                        onClick={() => setPreviewPhotoUrl(getPhotoUrl(p.id))}
-                                                                    >
-                                                                        <img src={getPhotoUrl(p.id)} alt={p.photo_category} />
-                                                                        <span className="cat-tag">{p.photo_category}</span>
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        </div>
-                                                    )}
+                                                    <InspectionPhotoGallery
+                                                        title="Return Photographs"
+                                                        photos={ret.photos}
+                                                        photoStates={photoStates}
+                                                        onRetryPhoto={loadPhotoBlob}
+                                                        onMarkPhotoError={markPhotoDecodeError}
+                                                        onSelectPhoto={setLightboxState}
+                                                        stageLabel="Return"
+                                                    />
                                                 </div>
                                             ) : (
                                                 <p className="no-stage-text">After rental return inspection will be completed when customer returns vehicle.</p>
@@ -774,16 +975,92 @@ function InspectionModal({ bookingId, isAdmin = false, onClose, onInspectionUpda
             </div>
 
             {/* Lightbox Modal */}
-            {previewPhotoUrl && (
-                <div className="photo-lightbox-backdrop" onClick={() => setPreviewPhotoUrl(null)}>
-                    <div className="lightbox-inner" onClick={(e) => e.stopPropagation()}>
-                        <button type="button" className="close-lightbox" onClick={() => setPreviewPhotoUrl(null)}>
-                            <X size={24} />
-                        </button>
-                        <img src={previewPhotoUrl} alt="Inspection Full View" />
+            {lightboxState && (() => {
+                const activePhoto = lightboxState.photos?.[lightboxState.index];
+                const activeState = activePhoto ? photoStates[activePhoto.id] : null;
+                if (!activePhoto || !activeState?.url) return null;
+
+                const categoryLabel =
+                    PHOTO_CATEGORY_LABELS[activePhoto.photo_category] ||
+                    activePhoto.photo_category ||
+                    'Inspection Photo';
+                const hasMultiple = lightboxState.photos.length > 1;
+
+                const handleDownload = () => {
+                    const a = document.createElement('a');
+                    a.href = activeState.url;
+                    a.download = `inspection_${activePhoto.id}_${activePhoto.photo_category || 'photo'}.jpg`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                };
+
+                return (
+                    <div className="photo-lightbox-backdrop" onClick={() => setLightboxState(null)}>
+                        <div className="lightbox-dialog" onClick={(e) => e.stopPropagation()}>
+                            <div className="lightbox-toolbar">
+                                <div className="lightbox-meta">
+                                    <span className="lightbox-stage-pill">{lightboxState.stageLabel}</span>
+                                    <span className="lightbox-title">{categoryLabel}</span>
+                                    <span className="lightbox-counter">
+                                        {lightboxState.index + 1} / {lightboxState.photos.length}
+                                    </span>
+                                </div>
+                                <div className="lightbox-actions">
+                                    <button
+                                        type="button"
+                                        className="lightbox-action-btn"
+                                        onClick={handleDownload}
+                                        title="Download photograph"
+                                    >
+                                        <Download size={14} /> Download
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="close-lightbox"
+                                        onClick={() => setLightboxState(null)}
+                                        aria-label="Close photo preview"
+                                    >
+                                        <X size={18} />
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="lightbox-stage">
+                                {hasMultiple && (
+                                    <button
+                                        type="button"
+                                        className="lightbox-nav-btn prev"
+                                        onClick={() => setLightboxState((prev) => prev && {
+                                            ...prev,
+                                            index: (prev.index - 1 + prev.photos.length) % prev.photos.length
+                                        })}
+                                        aria-label="Previous photo"
+                                    >
+                                        <ChevronLeft size={20} />
+                                    </button>
+                                )}
+
+                                <img src={activeState.url} alt={`${lightboxState.stageLabel} - ${categoryLabel}`} />
+
+                                {hasMultiple && (
+                                    <button
+                                        type="button"
+                                        className="lightbox-nav-btn next"
+                                        onClick={() => setLightboxState((prev) => prev && {
+                                            ...prev,
+                                            index: (prev.index + 1) % prev.photos.length
+                                        })}
+                                        aria-label="Next photo"
+                                    >
+                                        <ChevronRight size={20} />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
         </div>
     );
 }

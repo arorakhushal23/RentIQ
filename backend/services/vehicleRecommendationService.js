@@ -11,7 +11,7 @@
 
 const db = require('../config/db');
 const { batchEvaluateVehicleAvailability, evaluateVehicleAvailability } = require('../utils/vehicleAvailabilityHelper');
-const { calculateAuthoritativePrice } = require('../utils/pricingEngine');
+const { calculateRentalDuration, calculateRentalPrice } = require('../utils/bookingUtils');
 
 /**
  * Public fields returned to client and AI - sensitive admin fields stripped
@@ -142,7 +142,7 @@ async function searchAndRankVehicles(preferences = {}) {
         };
     }
 
-    // 2. Evaluate unified live availability, compliance (RC, Insurance, PUC), and maintenance
+    // 2. Evaluate unified live availability
     const evaluatedVehicles = await batchEvaluateVehicleAvailability(rows, {
         rentalStartDate,
         rentalEndDate
@@ -296,20 +296,14 @@ async function searchAndRankVehicles(preferences = {}) {
             }
         }
 
-        // (h) Live Availability & Compliance Impact
+        // (h) Live Availability Impact
         if (v.booking_eligible) {
             score += 20; // Available for instant booking
-            matchReasons.push('Available and verified for instant rental');
+            matchReasons.push('Available for instant rental');
         } else {
             // Cannot be booked right now!
             score -= 40;
-            if (v.availability_status === 'compliance_required') {
-                missingReasons.push('Compliance hold: documents pending update');
-            } else if (v.availability_status === 'under_maintenance') {
-                missingReasons.push('Currently undergoing scheduled maintenance');
-            } else {
-                missingReasons.push('Currently unavailable');
-            }
+            missingReasons.push('Currently unavailable');
         }
 
         // Calculate a clean normalized match percentage (50% - 99%)
@@ -416,9 +410,7 @@ async function getPricingEstimate(params = {}) {
         days = 1,
         hours = 0,
         pickupDatetime,
-        returnDatetime,
-        selectedAddons = [],
-        deliveryDistanceKm = 0
+        returnDatetime
     } = params;
 
     let targetVehicleId = vehicleId;
@@ -426,7 +418,7 @@ async function getPricingEstimate(params = {}) {
     // If vehicleId not provided, search by vehicle name
     if (!targetVehicleId && vehicleName) {
         const [found] = await db.query(
-            `SELECT vehicle_id, name, brand, model FROM vehicles
+            `SELECT vehicle_id, name, brand, model, price_per_day FROM vehicles
              WHERE LOWER(name) LIKE ? OR LOWER(brand) LIKE ? OR LOWER(model) LIKE ?
              LIMIT 1`,
             [`%${vehicleName.toLowerCase()}%`, `%${vehicleName.toLowerCase()}%`, `%${vehicleName.toLowerCase()}%`]
@@ -440,12 +432,21 @@ async function getPricingEstimate(params = {}) {
         throw new Error(`Vehicle not found for pricing estimate: "${vehicleName || vehicleId}"`);
     }
 
+    const [vehRows] = await db.query(
+        'SELECT vehicle_id, name, brand, price_per_day FROM vehicles WHERE vehicle_id = ?',
+        [Number(targetVehicleId)]
+    );
+    if (vehRows.length === 0) {
+        throw new Error(`Vehicle #${targetVehicleId} not found`);
+    }
+    const vehicle = vehRows[0];
+    const dailyRate = Number(vehicle.price_per_day);
+
     // Default datetimes if not explicitly supplied
     let pDate = pickupDatetime;
     let rDate = returnDatetime;
 
     if (!pDate || !rDate) {
-        // Start tomorrow at 10:00 AM
         const now = new Date();
         const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 10, 0, 0);
         const durationDays = Number(days) || 1;
@@ -457,40 +458,21 @@ async function getPricingEstimate(params = {}) {
         rDate = end.toISOString();
     }
 
-    // Call existing single authoritative pricing engine
-    const breakdown = await calculateAuthoritativePrice({
-        vehicleId: Number(targetVehicleId),
-        pickupDatetime: pDate,
-        returnDatetime: rDate,
-        selectedAddonIds: selectedAddons,
-        deliveryDistanceKm: Number(deliveryDistanceKm) || 0
-    });
+    const dur = calculateRentalDuration(pDate, rDate);
+    const rentalDays = Math.max(1, Math.ceil(dur.durationHours / 24));
+    const totalPrice = calculateRentalPrice(dailyRate, dur.durationHours);
 
     return {
-        vehicleId: breakdown.vehicleId,
-        vehicleName: `${breakdown.vehicleBrand || ''} ${breakdown.vehicleName}`.trim(),
-        dailyRate: breakdown.dailyRate,
+        vehicleId: vehicle.vehicle_id,
+        vehicleName: `${vehicle.brand || ''} ${vehicle.name}`.trim(),
+        dailyRate,
         pickupDatetime: pDate,
         returnDatetime: rDate,
-        rentalDuration: `${breakdown.rentalDays} day(s) (${breakdown.durationHours} hrs)`,
-        rentalDays: breakdown.rentalDays,
-        durationHours: breakdown.durationHours,
-        baseRentalPrice: breakdown.baseRentalPrice,
-        weekendAdjustment: breakdown.weekendAdjustment,
-        weekendDaysCount: breakdown.weekendDaysCount,
-        seasonalAdjustment: breakdown.seasonalAdjustment,
-        seasonalDaysCount: breakdown.seasonalDaysCount,
-        durationDiscount: breakdown.durationDiscount,
-        appliedAddons: breakdown.appliedAddons || [],
-        addonsTotal: breakdown.addonsTotal || 0,
-        deliveryCharge: breakdown.deliveryCharge || 0,
-        finalTotalPrice: breakdown.finalTotal,
-        appliedRulesSummary: [
-            breakdown.weekendAdjustment > 0 ? `Weekend Surcharge: +₹${breakdown.weekendAdjustment}` : null,
-            breakdown.seasonalAdjustment > 0 ? `Seasonal Pricing: +₹${breakdown.seasonalAdjustment}` : null,
-            breakdown.durationDiscount > 0 ? `Duration Discount: -₹${breakdown.durationDiscount}` : null,
-            breakdown.deliveryCharge > 0 ? `Delivery Fee: +₹${breakdown.deliveryCharge}` : null
-        ].filter(Boolean)
+        rentalDuration: `${rentalDays} day(s) (${dur.durationHours} hrs)`,
+        rentalDays,
+        durationHours: dur.durationHours,
+        baseRentalPrice: totalPrice,
+        finalTotalPrice: totalPrice
     };
 }
 

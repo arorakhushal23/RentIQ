@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { FileText, MapPin } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import './BookingConfirmation.css';
 import {
     formatDisplayDateTime,
@@ -26,9 +26,6 @@ function BookingConfirmation({
         (booking.rentalDays ? `${booking.rentalDays} ${booking.rentalDays === 1 ? 'Day' : 'Days'}` : 'Rental');
 
     const totalPrice = booking.totalPrice ?? booking.total_price ?? 0;
-    const deliveryCharge = booking.deliveryCharge ?? booking.delivery_charge ?? 0;
-    const pickupAddress = booking.pickupAddress || booking.pickup_address;
-    const dropAddress = booking.dropAddress || booking.drop_address;
     const status = booking.status || 'pending';
 
     const handleViewMyBookings = () => {
@@ -67,26 +64,6 @@ function BookingConfirmation({
                     </strong>
                 </div>
 
-                {pickupAddress && (
-                    <div className="booking-confirmation-row">
-                        <span className="confirmation-label">Pickup Location</span>
-                        <span className="confirmation-value">
-                            <MapPin size={13} style={{ display: 'inline', marginRight: '4px', color: '#10b981' }} />
-                            {pickupAddress}
-                        </span>
-                    </div>
-                )}
-
-                {dropAddress && dropAddress !== pickupAddress && (
-                    <div className="booking-confirmation-row">
-                        <span className="confirmation-label">Drop Location</span>
-                        <span className="confirmation-value">
-                            <MapPin size={13} style={{ display: 'inline', marginRight: '4px', color: '#f43f5e' }} />
-                            {dropAddress}
-                        </span>
-                    </div>
-                )}
-
                 <div className="booking-confirmation-row">
                     <span className="confirmation-label">Pickup Time</span>
                     <strong className="confirmation-value">
@@ -107,15 +84,6 @@ function BookingConfirmation({
                         {resolvedDuration}
                     </strong>
                 </div>
-
-                {Number(deliveryCharge) > 0 && (
-                    <div className="booking-confirmation-row">
-                        <span className="confirmation-label">Delivery Charges</span>
-                        <strong className="confirmation-value">
-                            ₹{Number(deliveryCharge).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-                        </strong>
-                    </div>
-                )}
 
                 <div className="booking-confirmation-row confirmation-total-row">
                     <span className="confirmation-label">Total Payable</span>

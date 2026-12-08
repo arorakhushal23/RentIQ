@@ -322,7 +322,6 @@ async function runSuite() {
         // Cleanup isolated test data
         await db.query(`DELETE FROM inspection_photos WHERE inspection_id IN (?, ?)`, [pickupInspectionId || 0, returnInspectionId || 0]);
         await db.query(`DELETE FROM vehicle_inspections WHERE booking_id = ?`, [testBookingId]);
-        await db.query(`DELETE FROM booking_additional_charges WHERE booking_id = ?`, [testBookingId]);
         await db.query(`DELETE FROM bookings WHERE booking_id = ?`, [testBookingId]);
 
         // Cleanup dummy files
@@ -335,6 +334,7 @@ async function runSuite() {
     console.log(`============================================================\n`);
 
     if (failedTests > 0) process.exit(1);
+    process.exit(0);
 }
 
 runSuite().catch(err => {

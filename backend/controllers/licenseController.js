@@ -523,13 +523,18 @@ const downloadMyLicenseHistoryDoc = async (req, res) => {
  */
 const getAllLicenses = async (req, res) => {
     try {
-        const { status, search } = req.query;
+        const { status, search, vehicle_class } = req.query;
         const conditions = [];
         const params = [];
 
         if (status && status !== 'all') {
             conditions.push('l.verification_status = ?');
             params.push(status.toLowerCase());
+        }
+
+        if (vehicle_class && vehicle_class !== 'all') {
+            conditions.push('UPPER(l.vehicle_class) = ?');
+            params.push(vehicle_class.trim().toUpperCase());
         }
 
         if (search && search.trim()) {

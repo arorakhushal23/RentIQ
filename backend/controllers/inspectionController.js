@@ -8,7 +8,93 @@ const fs = require('fs');
 const path = require('path');
 const db = require('../config/db');
 const { createNotification } = require('../utils/notificationHelper');
-const { calculatePostRentalCharges, saveBookingAdditionalCharges } = require('../utils/pricingEngine');
+
+const UPLOADS_ROOT_DIR = path.resolve(__dirname, '../uploads');
+const INSPECTION_PHOTOS_DIR = path.resolve(UPLOADS_ROOT_DIR, 'inspection_photos');
+
+/**
+ * Check whether an absolute path resolves to an existing regular file.
+ */
+const isExistingFile = (candidatePath) => {
+    try {
+        return Boolean(candidatePath && fs.existsSync(candidatePath) && fs.statSync(candidatePath).isFile());
+    } catch {
+        return false;
+    }
+};
+
+/**
+ * Search subdirectories under backend/uploads cleanly for a filename without escaping UPLOADS_ROOT_DIR.
+ */
+const findFileInUploadsTree = (safeFilename) => {
+    if (!safeFilename || safeFilename === '.' || safeFilename === '..' || !fs.existsSync(UPLOADS_ROOT_DIR)) {
+        return null;
+    }
+    const queue = [UPLOADS_ROOT_DIR];
+    while (queue.length > 0) {
+        const dir = queue.shift();
+        const directMatch = path.resolve(dir, safeFilename);
+        if (
+            (directMatch.startsWith(UPLOADS_ROOT_DIR + path.sep) || directMatch === UPLOADS_ROOT_DIR) &&
+            isExistingFile(directMatch)
+        ) {
+            return directMatch;
+        }
+        try {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                if (entry.isDirectory()) {
+                    queue.push(path.join(dir, entry.name));
+                }
+            }
+        } catch {
+            // skip unreadable subdirectories
+        }
+    }
+    return null;
+};
+
+/**
+ * Normalize uploaded inspection photo path into a portable forward-slash relative path.
+ */
+const normalizeInspectionPhotoStoragePath = (filePath) => {
+    const normalized = String(filePath || '').replace(/\\/g, '/');
+    const filename = path.posix.basename(normalized);
+    if (!filename || filename === '.' || filename === '..') {
+        return normalized;
+    }
+    return `uploads/inspection_photos/${filename}`;
+};
+
+/**
+ * Resolve stored inspection photo path (legacy Windows absolute paths, Linux paths, portable relative paths, or other upload subdirectories).
+ */
+const resolveInspectionPhotoPath = (storedPath) => {
+    if (!storedPath) return null;
+    const raw = String(storedPath);
+    const normalized = raw.replace(/\\/g, '/');
+    const safeFilename = path.posix.basename(normalized);
+
+    const candidates = [
+        path.resolve(raw),
+        path.resolve(__dirname, '..', normalized),
+        path.resolve(process.cwd(), normalized)
+    ];
+
+    if (safeFilename && safeFilename !== '.' && safeFilename !== '..') {
+        const safePath = path.resolve(INSPECTION_PHOTOS_DIR, safeFilename);
+        if (safePath.startsWith(INSPECTION_PHOTOS_DIR + path.sep) || safePath === INSPECTION_PHOTOS_DIR) {
+            candidates.push(safePath);
+        }
+    }
+
+    for (const candidate of candidates) {
+        if (isExistingFile(candidate)) {
+            return path.resolve(candidate);
+        }
+    }
+
+    return findFileInUploadsTree(safeFilename);
+};
 
 /**
  * Admin: Create a vehicle inspection (pickup or return)
@@ -152,7 +238,7 @@ const createInspection = async (req, res) => {
                 await connection.query(
                     `INSERT INTO inspection_photos (inspection_id, photo_category, file_path, description)
                      VALUES (?, ?, ?, ?)`,
-                    [inspectionId, cat, file.path, `${inspection_type} inspection - ${cat}`]
+                    [inspectionId, cat, normalizeInspectionPhotoStoragePath(file.path), `${inspection_type} inspection - ${cat}`]
                 );
             }
         }
@@ -212,7 +298,7 @@ const uploadPhotos = async (req, res) => {
             await db.query(
                 `INSERT INTO inspection_photos (inspection_id, photo_category, file_path, description)
                  VALUES (?, ?, ?, ?)`,
-                [inspectionId, photo_category || 'other', file.path, description || 'Inspection photo']
+                [inspectionId, photo_category || 'other', normalizeInspectionPhotoStoragePath(file.path), description || 'Inspection photo']
             );
         }
 
@@ -275,7 +361,10 @@ const getInspectionsByBooking = async (req, res) => {
                  WHERE inspection_id = ?`,
                 [insp.id]
             );
-            insp.photos = photos;
+            insp.photos = photos.map((p) => ({
+                ...p,
+                photo_url: `/api/inspections/photo/${p.id}`
+            }));
         }
 
         const pickupInsp = inspections.find(i => i.inspection_type === 'pickup') || null;
@@ -475,17 +564,6 @@ const completeRental = async (req, res) => {
         // Transition booking status to 'completed'
         await db.query('UPDATE bookings SET status = "completed" WHERE booking_id = ?', [bookingId]);
 
-        // Evaluate and persist post-rental charges (late return, excess km, fuel refill, cleaning)
-        let additionalChargesResult = null;
-        try {
-            additionalChargesResult = await calculatePostRentalCharges(bookingId);
-            if (additionalChargesResult.itemizedCharges.length > 0) {
-                await saveBookingAdditionalCharges(bookingId, additionalChargesResult.itemizedCharges);
-            }
-        } catch (postErr) {
-            console.warn('Post-rental charges calculation notice:', postErr.message);
-        }
-
         await createNotification({
             userId: row.user_id,
             type: 'booking_completed',
@@ -497,8 +575,7 @@ const completeRental = async (req, res) => {
         return res.status(200).json({
             message: 'Rental completed successfully. Booking status updated to Completed.',
             booking_id: bookingId,
-            status: 'completed',
-            additional_charges: additionalChargesResult ? additionalChargesResult.itemizedCharges : []
+            status: 'completed'
         });
     } catch (err) {
         console.error('Error completing rental:', err.message);
@@ -596,22 +673,13 @@ const downloadInspectionPhoto = async (req, res) => {
             return res.status(403).json({ message: 'Access denied: You cannot view this photograph' });
         }
 
-        let targetFilePath = photo.file_path;
-        if (!fs.existsSync(targetFilePath)) {
-            const candidates = [
-                path.resolve(__dirname, '..', photo.file_path),
-                path.resolve(__dirname, '../uploads/inspection_photos', path.basename(photo.file_path)),
-                path.resolve(process.cwd(), photo.file_path)
-            ];
-            for (const cand of candidates) {
-                if (fs.existsSync(cand)) {
-                    targetFilePath = cand;
-                    break;
-                }
-            }
-        }
+        const targetFilePath = resolveInspectionPhotoPath(photo.file_path);
+        const fileExists = isExistingFile(targetFilePath);
+        console.log(
+            `[InspectionPhoto] photoId=${photoId} stored="${photo.file_path}" resolved="${targetFilePath || 'NOT_FOUND'}" exists=${fileExists}`
+        );
 
-        if (!fs.existsSync(targetFilePath)) {
+        if (!fileExists) {
             return res.status(404).json({ message: 'Photograph file missing on server' });
         }
 
@@ -625,8 +693,17 @@ const downloadInspectionPhoto = async (req, res) => {
 
         res.setHeader('Content-Type', contentTypes[ext] || 'application/octet-stream');
         res.setHeader('Content-Disposition', `inline; filename="inspection_${photoId}${ext}"`);
+        res.setHeader('Cache-Control', 'private, max-age=300');
 
         const fileStream = fs.createReadStream(targetFilePath);
+        fileStream.on('error', (streamErr) => {
+            console.error('Error streaming inspection photo:', streamErr);
+            if (!res.headersSent) {
+                res.status(500).json({ message: 'Failed to read inspection photograph' });
+            } else {
+                res.end();
+            }
+        });
         fileStream.pipe(res);
     } catch (err) {
         console.error('Error streaming photo:', err.message);

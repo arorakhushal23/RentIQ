@@ -1,7 +1,7 @@
 const db = require('../config/db');
 
 async function runEnhancementMigration() {
-    console.log('Starting RentIQ Advanced Vehicle, Document & Licence Management Migration...');
+    console.log('Starting RentIQ Advanced Vehicle & Licence Management Migration...');
 
     // 1. Inspect existing columns in vehicles
     const [cols] = await db.query('DESCRIBE vehicles');
@@ -49,29 +49,7 @@ async function runEnhancementMigration() {
         }
     }
 
-    // 2. Create vehicle_documents table
-    console.log('Creating vehicle_documents table...');
-    await db.query(`
-        CREATE TABLE IF NOT EXISTS vehicle_documents (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            vehicle_id INT NOT NULL,
-            document_type ENUM('rc', 'insurance', 'puc', 'fitness', 'permit', 'road_tax') NOT NULL,
-            document_number VARCHAR(100) NOT NULL,
-            issue_date DATE NULL,
-            expiry_date DATE NOT NULL,
-            file_path VARCHAR(255) NOT NULL,
-            verification_status ENUM('valid', 'expiring_soon', 'expired', 'pending', 'rejected') NOT NULL DEFAULT 'valid',
-            admin_remarks TEXT NULL,
-            uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-            FOREIGN KEY (vehicle_id) REFERENCES vehicles(vehicle_id) ON DELETE CASCADE,
-            INDEX idx_veh_doc_vehicle (vehicle_id),
-            INDEX idx_veh_doc_expiry (expiry_date),
-            INDEX idx_veh_doc_type (document_type)
-        )
-    `);
-
-    // 3. Create customer_licenses table
+    // 2. Create customer_licenses table
     console.log('Creating customer_licenses table...');
     await db.query(`
         CREATE TABLE IF NOT EXISTS customer_licenses (
@@ -98,7 +76,7 @@ async function runEnhancementMigration() {
         )
     `);
 
-    // 4. Create notifications table
+    // 3. Create notifications table
     console.log('Creating notifications table...');
     await db.query(`
         CREATE TABLE IF NOT EXISTS notifications (
@@ -115,7 +93,7 @@ async function runEnhancementMigration() {
         )
     `);
 
-    // 5. Backfill existing vehicles with rich data if not set
+    // 4. Backfill existing vehicles with rich data if not set
     console.log('Backfilling rich vehicle data...');
     const vehicleSeed = [
         {
@@ -369,49 +347,7 @@ async function runEnhancementMigration() {
         ]);
     }
 
-    // 6. Seed vehicle documents for test / demo vehicles
-    const [existingDocs] = await db.query('SELECT COUNT(*) as count FROM vehicle_documents');
-    if (existingDocs[0].count === 0) {
-        console.log('Seeding initial vehicle documents for Vehicle 1 (Swift - All Valid)...');
-        // Vehicle 1 has valid RC, valid Insurance, valid PUC
-        await db.query(`
-            INSERT INTO vehicle_documents (vehicle_id, document_type, document_number, issue_date, expiry_date, file_path, verification_status, admin_remarks)
-            VALUES
-                (1, 'rc', 'RC-DL01AB1001-2023', '2023-04-15', '2038-04-14', 'sample_rc_swift.pdf', 'valid', 'Original registration certificate verified by RTO Delhi.'),
-                (1, 'insurance', 'INS-HDFC-9918274', '2026-04-15', '2027-04-14', 'sample_insurance_swift.pdf', 'valid', 'Comprehensive zero-depreciation policy active.'),
-                (1, 'puc', 'PUC-DL-88291039', '2026-08-01', '2027-02-01', 'sample_puc_swift.pdf', 'valid', 'Emission test within BS6 compliance limits.')
-        `);
-
-        console.log('Seeding vehicle documents for Vehicle 2 (i20 - PUC expiring soon)...');
-        // Expiry within 20 days
-        const futureDate20 = new Date();
-        futureDate20.setDate(futureDate20.getDate() + 20);
-        const expSoonStr = futureDate20.toISOString().split('T')[0];
-
-        await db.query(`
-            INSERT INTO vehicle_documents (vehicle_id, document_type, document_number, issue_date, expiry_date, file_path, verification_status, admin_remarks)
-            VALUES
-                (2, 'rc', 'RC-DL01AB1002-2023', '2023-06-20', '2038-06-19', 'sample_rc_i20.pdf', 'valid', 'Registration certificate verified.'),
-                (2, 'insurance', 'INS-ICICI-8192837', '2026-06-20', '2027-06-19', 'sample_insurance_i20.pdf', 'valid', 'Active motor insurance.'),
-                (2, 'puc', 'PUC-DL-77291028', '2026-05-10', ?, 'sample_puc_i20.pdf', 'expiring_soon', 'PUC renewal due within 30 days.')
-        `, [expSoonStr]);
-
-        console.log('Seeding vehicle documents for Vehicle 4 (Verna - Expired Insurance for testing compliance)...');
-        // Expired 15 days ago
-        const pastDate15 = new Date();
-        pastDate15.setDate(pastDate15.getDate() - 15);
-        const expiredStr = pastDate15.toISOString().split('T')[0];
-
-        await db.query(`
-            INSERT INTO vehicle_documents (vehicle_id, document_type, document_number, issue_date, expiry_date, file_path, verification_status, admin_remarks)
-            VALUES
-                (4, 'rc', 'RC-HR26BC2004-2024', '2024-02-18', '2039-02-17', 'sample_rc_verna.pdf', 'valid', 'Registration verified.'),
-                (4, 'insurance', 'INS-TATA-7182931', '2025-02-18', ?, 'sample_insurance_verna.pdf', 'expired', 'Policy expired! Renewal required before accepting bookings.'),
-                (4, 'puc', 'PUC-HR-66182910', '2026-06-01', '2026-12-01', 'sample_puc_verna.pdf', 'valid', 'Valid BS6 emission certificate.')
-        `, [expiredStr]);
-    }
-
-    // 7. Seed customer licence records for test users
+    // 5. Seed customer licence records for test users
     const [existingLic] = await db.query('SELECT COUNT(*) as count FROM customer_licenses');
     if (existingLic[0].count === 0) {
         console.log('Seeding customer licence records...');

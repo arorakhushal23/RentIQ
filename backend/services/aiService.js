@@ -44,7 +44,7 @@ CORE BUSINESS RULES & POLICIES (ALWAYS USE THESE REAL RULES):
    - Valid Driving Licence (matching vehicle class).
    - Government Photo ID proof (Aadhaar, Passport, or Voter ID).
    - Note: Customers only need their personal Driving Licence and Government Photo ID proof; standard commercial insurance is already included on all RentIQ vehicles.
-3. LATE RETURN POLICY: RentIQ provides a 1-hour grace period for minor delays. After the grace period, late returns incur an hourly charge of ₹150/hour or the pro-rata daily rate.
+3. LATE RETURN POLICY: RentIQ includes a 30-minute grace period as outlined in the digital rental agreement; delays beyond that require contacting RentIQ support and may incur pro-rata hourly charges based on the vehicle's rental rate.
 4. SECURITY DEPOSIT: Completely zero or minimal refundable security pre-authorization on card. No hidden charges; released immediately upon vehicle return without damages.
 5. CANCELLATION POLICY: 100% free cancellation up to 24 hours prior to scheduled pickup.
 6. DIGITAL INSPECTION: Mandatory digital pickup and return inspection with checklist, odometer reading, fuel level, and condition photos signed by both admin and customer to protect the renter.
@@ -495,9 +495,9 @@ async function processRuleBasedResponse(message, conversationHistory = []) {
     if (lower.includes('return the car late') || lower.includes('return late') || lower.includes('late return') ||
         lower.includes('late penalty') || lower.includes('der se return')) {
         assistantMessage = `If you return a vehicle later than your scheduled return time:\n\n` +
-            `• **1-Hour Grace Period:** RentIQ provides a complimentary 1-hour grace period for minor unforeseen traffic or road delays.\n` +
-            `• **Standard Late Fee:** After the grace period, late returns incur an hourly fee of **₹150 per hour** or the pro-rata daily rate.\n` +
-            `• **Booking Extension:** If you know you will be delayed, you can request an extension directly from your RentIQ booking dashboard before your scheduled drop-off time.`;
+            `• **30-Minute Grace Period:** As stated in the digital rental agreement, RentIQ allows a 30-minute grace period for minor unforeseen delays.\n` +
+            `• **Additional Time Charges:** Extensions beyond the grace period are billed at pro-rata hourly rates based on the vehicle's rental rate and agreement terms.\n` +
+            `• **Notify Support Early:** If you expect to be delayed, please reach out to RentIQ support through the **Contact** page before your scheduled return time.`;
 
         suggestedQuestions = [
             'How do I book a vehicle?',
@@ -573,9 +573,9 @@ async function processRuleBasedResponse(message, conversationHistory = []) {
     // -------------------------------------------------------------
     if (lower.includes('cancellation policy') || lower.includes('cancel booking') || lower.includes('cancellation') || lower.includes('cancel my')) {
         assistantMessage = `**RentIQ Cancellation Policy:**\n\n` +
-            `• **Free Cancellation:** Enjoy 100% free cancellation with a full refund if cancelled up to **24 hours prior** to your scheduled pickup time.\n` +
-            `• **Late Cancellation:** Cancellations within 24 hours of pickup incur a minimal fee of 50% of the first day's rental to compensate hub logistics.\n` +
-            `• **Instant Refund Processing:** Refunds are initiated automatically back to your original payment mode (card/UPI) within 24 to 48 business hours.`;
+            `• **Free Cancellation:** Enjoy 100% free cancellation if cancelled up to **24 hours prior** to your scheduled pickup time.\n` +
+            `• **Late Cancellation:** Cancellations within 24 hours of pickup may incur up to 50% of the first day's rental fee.\n` +
+            `• **Booking Dashboard:** You can cancel eligible pending or confirmed bookings directly from your RentIQ profile before pickup.`;
 
         suggestedQuestions = [
             'What is the security deposit amount?',
@@ -592,7 +592,7 @@ async function processRuleBasedResponse(message, conversationHistory = []) {
     // -------------------------------------------------------------
     if (lower.includes('inspection') || lower.includes('handover') || lower.includes('vehicle condition check')) {
         assistantMessage = `**RentIQ Transparent Digital Inspection Workflow:**\n\n` +
-            `1. **Pickup Inspection:** Before you drive away, you and the RentIQ hub agent record the exact odometer reading, fuel level, and take photos of any existing minor scratches/dents on the app.\n` +
+            `1. **Pickup Inspection:** Before you drive away, the RentIQ team records the exact odometer reading, fuel level, and takes photos of any existing minor scratches/dents on the app.\n` +
             `2. **Mutual Digital Sign-off:** Both parties review and digitally approve the inspection report directly on your device.\n` +
             `3. **Return Inspection:** Upon return, an automated comparison check verifies fuel level and vehicle exterior against the pickup inspection photos.\n` +
             `4. **Fair Deposit Release:** This protects you against false damage claims and ensures immediate release of your security deposit!`;
@@ -680,7 +680,7 @@ async function processRuleBasedResponse(message, conversationHistory = []) {
         assistantMessage = `I specialize in vehicle rentals and travel planning on RentIQ! 🚗\n\n` +
             `I can help you:\n` +
             `• Find cars, SUVs, sedans, sports cars, or bikes tailored to your budget\n` +
-            `• Calculate authoritative rental pricing and explain discounts\n` +
+            `• Calculate transparent rental pricing using RentIQ's hourly and daily rates\n` +
             `• Answer questions about driving licences, deposits, and late return policies\n\n` +
             `What kind of vehicle or journey can I help you with today?`;
     } else {

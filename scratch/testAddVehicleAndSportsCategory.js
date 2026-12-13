@@ -209,14 +209,6 @@ async function runTests() {
         if (createdVeh.category_name !== 'Sports') {
             throw new Error(`Expected category "Sports", got: "${createdVeh.category_name}"`);
         }
-        // Add valid compliance documents for the new sports vehicle
-        await db.query(`
-            INSERT INTO vehicle_documents (vehicle_id, document_type, document_number, issue_date, expiry_date, file_path, verification_status)
-            VALUES
-                (?, 'rc', CONCAT('RC-', ?), '2024-01-01', '2039-01-01', 'sports_rc.pdf', 'valid'),
-                (?, 'insurance', CONCAT('INS-', ?), '2024-01-01', '2029-01-01', 'sports_ins.pdf', 'valid'),
-                (?, 'puc', CONCAT('PUC-', ?), '2024-01-01', '2029-01-01', 'sports_puc.pdf', 'valid')
-        `, [createdVeh.vehicle_id, testRegNumber, createdVeh.vehicle_id, testRegNumber, createdVeh.vehicle_id, testRegNumber]);
 
         // ----------------------------------------------------
         // Step 7: Test Admin Category Filter (Sports)

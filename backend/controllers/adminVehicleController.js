@@ -200,7 +200,7 @@ const getAllVehicles = async (req, res) => {
 
 /**
  * GET /api/admin/vehicles/:id
- * Returns single vehicle complete details including sensitive numbers and documents
+ * Returns single vehicle complete details including sensitive internal identifiers
  */
 const getVehicleByIdAdmin = async (req, res) => {
     try {

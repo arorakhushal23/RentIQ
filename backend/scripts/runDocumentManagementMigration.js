@@ -1,35 +1,23 @@
 /**
- * RentIQ Document Management Migration Script
+ * RentIQ Customer Driving Licence & Audit Trail Migration Script
  *
  * File: backend/scripts/runDocumentManagementMigration.js
  *
  * Adds:
- * 1. document_verification_logs - Immutable audit log for administrative approvals & rejections
- * 2. vehicle_document_versions - Historical snapshots of renewed/updated vehicle documents
+ * 1. customer_licenses.version column
+ * 2. document_verification_logs - Immutable audit log for administrative approvals & rejections
  * 3. customer_license_history - Historical snapshots of renewed/resubmitted customer driving licences
- * 4. version columns on vehicle_documents and customer_licenses
  */
 
 const db = require('../config/db');
 
 async function runDocumentManagementMigration() {
     console.log('================================================================');
-    console.log('Starting RentIQ Document Management Module Migration...');
+    console.log('Starting RentIQ Driving Licence & Audit Trail Migration...');
     console.log('================================================================\n');
 
     try {
-        // 1. Add version column to vehicle_documents if not present
-        const [vehDocCols] = await db.query('DESCRIBE vehicle_documents');
-        const hasVehDocVer = vehDocCols.some(c => c.Field === 'version');
-        if (!hasVehDocVer) {
-            console.log('Adding "version" column to vehicle_documents...');
-            await db.query('ALTER TABLE vehicle_documents ADD COLUMN version INT NOT NULL DEFAULT 1 AFTER verification_status');
-            console.log('✓ Added version column to vehicle_documents');
-        } else {
-            console.log('✓ Column vehicle_documents.version already exists');
-        }
-
-        // 2. Add version column to customer_licenses if not present
+        // 1. Add version column to customer_licenses if not present
         const [licCols] = await db.query('DESCRIBE customer_licenses');
         const hasLicVer = licCols.some(c => c.Field === 'version');
         if (!hasLicVer) {
@@ -40,7 +28,7 @@ async function runDocumentManagementMigration() {
             console.log('✓ Column customer_licenses.version already exists');
         }
 
-        // 3. Create document_verification_logs table
+        // 2. Create document_verification_logs table
         console.log('Creating document_verification_logs table...');
         await db.query(`
             CREATE TABLE IF NOT EXISTS document_verification_logs (
@@ -61,33 +49,7 @@ async function runDocumentManagementMigration() {
         `);
         console.log('✓ Created document_verification_logs table');
 
-        // 4. Create vehicle_document_versions table
-        console.log('Creating vehicle_document_versions table...');
-        await db.query(`
-            CREATE TABLE IF NOT EXISTS vehicle_document_versions (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                document_id INT NOT NULL,
-                vehicle_id INT NOT NULL,
-                document_type ENUM('rc', 'insurance', 'puc', 'fitness', 'permit', 'road_tax') NOT NULL,
-                version_number INT NOT NULL DEFAULT 1,
-                document_number VARCHAR(100) NOT NULL,
-                issue_date DATE NULL,
-                expiry_date DATE NOT NULL,
-                file_path VARCHAR(255) NOT NULL,
-                verification_status VARCHAR(50) NOT NULL,
-                admin_remarks TEXT NULL,
-                archived_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                archived_by INT NULL,
-                FOREIGN KEY (vehicle_id) REFERENCES vehicles(vehicle_id) ON DELETE CASCADE,
-                FOREIGN KEY (archived_by) REFERENCES users(user_id) ON DELETE SET NULL,
-                INDEX idx_veh_doc_ver_doc (document_id),
-                INDEX idx_veh_doc_ver_veh (vehicle_id),
-                INDEX idx_veh_doc_ver_type (document_type)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-        `);
-        console.log('✓ Created vehicle_document_versions table');
-
-        // 5. Create customer_license_history table
+        // 3. Create customer_license_history table
         console.log('Creating customer_license_history table...');
         await db.query(`
             CREATE TABLE IF NOT EXISTS customer_license_history (

@@ -31,12 +31,12 @@ RentIQ is a full-stack vehicle rental management platform built with **React**, 
 RentIQ/
 ├── backend/
 │   ├── config/             # MySQL connection pool (db.js)
-│   ├── controllers/        # Express route handlers (bookings, vehicles, admin, AI, docs, etc.)
+│   ├── controllers/        # Express route handlers (auth, bookings, vehicles, licences, inspections, agreements, admin, AI)
 │   ├── middleware/         # JWT auth, admin role guard, rate limiting
 │   ├── routes/             # Modular REST API route definitions
-│   ├── scripts/            # Admin provisioning, SQL migration helpers & automated test suites
-│   ├── services/           # AI chat service, vehicle recommender, document expiry scanner
-│   ├── uploads/            # Non-public file storage (licences, docs, inspections, agreements)
+│   ├── scripts/            # Admin provisioning, migration helpers & automated test suites
+│   ├── services/           # AI chat service & smart vehicle recommender
+│   ├── uploads/            # Non-public file storage (customer licences, inspection photos, agreements)
 │   ├── utils/              # Booking utilities, availability helper, PDF generator, email & file upload
 │   ├── .env.example        # Environment variable template
 │   └── server.js           # Express application entry point

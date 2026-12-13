@@ -3,8 +3,8 @@
 -- Target RDBMS : MySQL 8.0+
 -- Engine       : InnoDB
 -- Charset      : utf8mb4 (utf8mb4_unicode_ci)
--- Tables       : 16
--- Foreign Keys : 21
+-- Tables       : 15
+-- Foreign Keys : 19
 -- ============================================================================
 
 CREATE DATABASE IF NOT EXISTS rentiq
@@ -136,21 +136,6 @@ CREATE TABLE IF NOT EXISTS wishlist (
     INDEX idx_wishlist_vehicle (vehicle_id),
     CONSTRAINT fk_wishlist_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
     CONSTRAINT fk_wishlist_vehicle FOREIGN KEY (vehicle_id) REFERENCES vehicles(vehicle_id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS reviews (
-    review_id  INT       AUTO_INCREMENT PRIMARY KEY,
-    user_id    INT       NOT NULL,
-    vehicle_id INT       NOT NULL,
-    rating     TINYINT   NOT NULL,
-    comment    TEXT      NULL,
-    created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
-
-    UNIQUE KEY uq_reviews_user_vehicle (user_id, vehicle_id),
-    INDEX idx_reviews_vehicle (vehicle_id),
-    CONSTRAINT fk_reviews_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
-    CONSTRAINT fk_reviews_vehicle FOREIGN KEY (vehicle_id) REFERENCES vehicles(vehicle_id) ON DELETE CASCADE,
-    CONSTRAINT reviews_chk_rating CHECK (rating BETWEEN 1 AND 5)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS contact_messages (

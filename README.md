@@ -41,10 +41,11 @@ RentIQ/
 │   ├── .env.example        # Environment variable template
 │   └── server.js           # Express application entry point
 ├── database/
-│   ├── schema.sql                                   # Consolidated MySQL 8.0 schema (16 tables)
+│   ├── schema.sql                                   # Consolidated MySQL 8.0 schema (15 tables)
 │   ├── seed.sql                                     # Idempotent development seed data (categories & vehicles)
 │   ├── migration_remove_deprecated_features.sql     # Drops removed location/maintenance/pricing objects
 │   ├── migration_remove_vehicle_document_management.sql # Drops vehicle_documents & vehicle_document_versions
+│   ├── migration_remove_reviews.sql                 # Drops unused reviews table
 │   └── migration_*.sql                              # Historical incremental upgrade scripts
 ├── docs/
 │   ├── DATABASE.md         # Database schema, ER diagram, relationships & MySQL setup

@@ -11,12 +11,12 @@ RentIQ uses **MySQL 8.0+** as its relational database management system.
 | **Character Set** | `utf8mb4` |
 | **Collation** | `utf8mb4_unicode_ci` |
 | **Backend Driver** | `mysql2/promise` (configured in `backend/config/db.js`, pool limit: `10`, `dateStrings: true`) |
-| **Total Tables** | **16** |
-| **Total Foreign Keys** | **21** |
+| **Total Tables** | **15** |
+| **Total Foreign Keys** | **19** |
 
 ---
 
-## 2. Complete Table List (16 Tables)
+## 2. Complete Table List (15 Tables)
 
 ### A. Users & Authentication (2 Tables)
 1. **`users`**: Stores customer and administrator accounts (`user_id`, `name`, `email` [UNIQUE], `password_hash`, `role` [`customer` | `admin`], `created_at`).
@@ -30,25 +30,24 @@ RentIQ uses **MySQL 8.0+** as its relational database management system.
 5. **`bookings`**: Hourly and multi-day vehicle reservations (`booking_id`, `user_id`, `vehicle_id`, `pickup_datetime`, `return_datetime`, `start_date`, `end_date`, `total_price`, `status` [`pending` | `confirmed` | `active` | `cancelled` | `completed`], `created_at`). Enforces `CHECK (return_datetime > pickup_datetime)`.
 6. **`payments`**: Payment ledger per booking (`payment_id`, `booking_id` [UNIQUE], `amount`, `payment_method` [`card` | `upi` | `cash`], `payment_status` [`pending` | `success` | `failed` | `refunded`], `paid_at`).
 
-### D. Customer Engagement & Notifications (4 Tables)
+### D. Customer Engagement & Notifications (3 Tables)
 7. **`wishlist`**: Saved customer vehicle bookmarks (composite PK `user_id`, `vehicle_id`, `added_at`).
-8. **`reviews`**: Vehicle ratings and feedback (`review_id`, `user_id`, `vehicle_id`, `rating` [1–5 CHECK], `comment`, `created_at`, UNIQUE `(user_id, vehicle_id)`). *(Schema-ready for ratings module.)*
-9. **`contact_messages`**: Customer support contact inquiries (`message_id`, `name`, `email`, `subject`, `message`, `created_at`).
-10. **`notifications`**: In-app alerts for customers and admins (`notification_id`, `user_id`, `type`, `title`, `message`, `related_record_id`, `is_read`, `created_at`).
+8. **`contact_messages`**: Customer support contact inquiries (`message_id`, `name`, `email`, `subject`, `message`, `created_at`).
+9. **`notifications`**: In-app alerts for customers and admins (`notification_id`, `user_id`, `type`, `title`, `message`, `related_record_id`, `is_read`, `created_at`).
 
 ### E. Customer Driving Licences & Audit Trail (3 Tables)
-11. **`customer_licenses`**: Active customer driving licence dossier (`id`, `user_id` [UNIQUE], `license_number`, `holder_name`, `date_of_birth`, `issue_date`, `expiry_date`, `vehicle_class`, `front_document_path`, `back_document_path`, `verification_status` [`not_submitted` | `pending` | `verified` | `rejected` | `expired`], `version`, `rejection_reason`, `verified_by`, `verified_at`, `created_at`, `updated_at`).
-12. **`customer_license_history`**: Historical archive of previous customer driving licence submissions (`id`, `license_id`, `user_id`, `version_number`, `license_number`, `holder_name`, `date_of_birth`, `issue_date`, `expiry_date`, `vehicle_class`, `front_document_path`, `back_document_path`, `verification_status`, `rejection_reason`, `verified_by`, `verified_at`, `archived_at`).
-13. **`document_verification_logs`**: Immutable audit trail for admin driving licence verification decisions (`id`, `document_type`, `document_id`, `reference_id`, `previous_status`, `new_status`, `admin_id`, `remarks`, `created_at`).
+10. **`customer_licenses`**: Active customer driving licence dossier (`id`, `user_id` [UNIQUE], `license_number`, `holder_name`, `date_of_birth`, `issue_date`, `expiry_date`, `vehicle_class`, `front_document_path`, `back_document_path`, `verification_status` [`not_submitted` | `pending` | `verified` | `rejected` | `expired`], `version`, `rejection_reason`, `verified_by`, `verified_at`, `created_at`, `updated_at`).
+11. **`customer_license_history`**: Historical archive of previous customer driving licence submissions (`id`, `license_id`, `user_id`, `version_number`, `license_number`, `holder_name`, `date_of_birth`, `issue_date`, `expiry_date`, `vehicle_class`, `front_document_path`, `back_document_path`, `verification_status`, `rejection_reason`, `verified_by`, `verified_at`, `archived_at`).
+12. **`document_verification_logs`**: Immutable audit trail for admin driving licence verification decisions (`id`, `document_type`, `document_id`, `reference_id`, `previous_status`, `new_status`, `admin_id`, `remarks`, `created_at`).
 
 ### F. Inspections & Digital Agreements (3 Tables)
-14. **`vehicle_inspections`**: Pickup and return condition checklists (`id`, `booking_id`, `vehicle_id`, `inspection_type` [`pickup` | `return`], `odometer_reading`, `fuel_level`, `battery_percentage`, `exterior_condition`, `interior_condition`, `tyre_condition`, `headlights_condition`, `taillights_condition`, `mirrors_condition`, `windows_condition`, `brakes_condition`, `existing_scratches`, `existing_dents`, `damage_description`, `inspection_notes`, `customer_accepted`, `customer_accepted_at`, `inspected_by`, `created_at`, `updated_at`). Unique `(booking_id, inspection_type)`.
-15. **`inspection_photos`**: Evidence images linked to an inspection (`id`, `inspection_id`, `photo_category`, `file_path`, `description`, `uploaded_at`).
-16. **`rental_agreements`**: Digital rental contracts (`id`, `booking_id`, `user_id`, `agreement_number` [UNIQUE], `agreement_version`, `agreement_data` [JSON], `pdf_file_path`, `agreement_status`, `terms_accepted`, `accepted_at`, `created_at`, `updated_at`). Unique `(booking_id, agreement_version)`.
+13. **`vehicle_inspections`**: Pickup and return condition checklists (`id`, `booking_id`, `vehicle_id`, `inspection_type` [`pickup` | `return`], `odometer_reading`, `fuel_level`, `battery_percentage`, `exterior_condition`, `interior_condition`, `tyre_condition`, `headlights_condition`, `taillights_condition`, `mirrors_condition`, `windows_condition`, `brakes_condition`, `existing_scratches`, `existing_dents`, `damage_description`, `inspection_notes`, `customer_accepted`, `customer_accepted_at`, `inspected_by`, `created_at`, `updated_at`). Unique `(booking_id, inspection_type)`.
+14. **`inspection_photos`**: Evidence images linked to an inspection (`id`, `inspection_id`, `photo_category`, `file_path`, `description`, `uploaded_at`).
+15. **`rental_agreements`**: Digital rental contracts (`id`, `booking_id`, `user_id`, `agreement_number` [UNIQUE], `agreement_version`, `agreement_data` [JSON], `pdf_file_path`, `agreement_status`, `terms_accepted`, `accepted_at`, `created_at`, `updated_at`). Unique `(booking_id, agreement_version)`.
 
 ---
 
-## 3. Foreign Key Relationships (21 Constraints)
+## 3. Foreign Key Relationships (19 Constraints)
 
 | Child Table | Column | Parent Table | Referenced Column | On Delete |
 |-------------|--------|--------------|-------------------|-----------|
@@ -59,8 +58,6 @@ RentIQ uses **MySQL 8.0+** as its relational database management system.
 | `payments` | `booking_id` | `bookings` | `booking_id` | `CASCADE` |
 | `wishlist` | `user_id` | `users` | `user_id` | `CASCADE` |
 | `wishlist` | `vehicle_id` | `vehicles` | `vehicle_id` | `CASCADE` |
-| `reviews` | `user_id` | `users` | `user_id` | `CASCADE` |
-| `reviews` | `vehicle_id` | `vehicles` | `vehicle_id` | `CASCADE` |
 | `notifications` | `user_id` | `users` | `user_id` | `CASCADE` |
 | `customer_licenses` | `user_id` | `users` | `user_id` | `CASCADE` |
 | `customer_licenses` | `verified_by` | `users` | `user_id` | `SET NULL` |
@@ -91,7 +88,6 @@ erDiagram
     users ||--o{ document_verification_logs : "audits"
     users ||--o{ notifications : "receives"
     users ||--o{ password_reset_tokens : "requests"
-    users ||--o{ reviews : "writes"
     users ||--o{ wishlist : "bookmarks"
     users ||--o{ rental_agreements : "signs"
     users ||--o{ vehicle_inspections : "inspects"
@@ -100,7 +96,6 @@ erDiagram
 
     vehicles ||--o{ bookings : "reserved_in"
     vehicles ||--o{ vehicle_inspections : "inspected_in"
-    vehicles ||--o{ reviews : "receives"
     vehicles ||--o{ wishlist : "saved_in"
 
     bookings ||--o| payments : "paid_via"
@@ -127,9 +122,9 @@ mysql -u root -p < database/seed.sql
 #### Using MySQL Workbench
 1. Open **MySQL Workbench** and connect to your local MySQL 8.0+ server.
 2. Go to **File → Open SQL Script...** and select `database/schema.sql`.
-3. Click the **Execute** (lightning bolt) icon to create the `rentiq` database and all 16 tables.
+3. Click the **Execute** (lightning bolt) icon to create the `rentiq` database and all 15 tables.
 4. Go to **File → Open SQL Script...**, select `database/seed.sql`, and click **Execute** to insert categories (including `Sports`) and sample fleet vehicles.
-5. Refresh the **Schemas** sidebar and confirm `rentiq` displays 16 tables.
+5. Refresh the **Schemas** sidebar and confirm `rentiq` displays 15 tables.
 
 ### Verify Setup
 ```sql
@@ -137,11 +132,11 @@ USE rentiq;
 
 SELECT COUNT(*) AS total_tables
 FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA = 'rentiq'; -- Expected: 16
+WHERE TABLE_SCHEMA = 'rentiq'; -- Expected: 15
 
 SELECT COUNT(*) AS total_foreign_keys
 FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
-WHERE TABLE_SCHEMA = 'rentiq' AND REFERENCED_TABLE_NAME IS NOT NULL; -- Expected: 21
+WHERE TABLE_SCHEMA = 'rentiq' AND REFERENCED_TABLE_NAME IS NOT NULL; -- Expected: 19
 
 SELECT category_id, name FROM categories ORDER BY category_id;
 ```
@@ -151,5 +146,6 @@ If upgrading from an older schema that contains removed feature tables or bookin
 ```bash
 mysql -u root -p rentiq < database/migration_remove_deprecated_features.sql
 mysql -u root -p rentiq < database/migration_remove_vehicle_document_management.sql
+mysql -u root -p rentiq < database/migration_remove_reviews.sql
 ```
 Both scripts preserve all vehicles, customer accounts, customer driving licences, bookings (including `total_price`), inspections, and rental agreements.
